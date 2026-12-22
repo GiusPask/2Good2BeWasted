@@ -138,6 +138,26 @@ public class WorkflowOrchestrator {
 
     // ---- FASE 1: Autenticazione & Conferimento (CU-01..CU-08) ----
 
+    private Attore creaIstanzaAttorePerRuolo(
+            UUID idAttore,
+            String username,
+            String email,
+            RuoloAttore ruolo,
+            String pubBase58,
+            String pwdHash,
+            String pubX509Base64,
+            long timestampCreazione) {
+        Attore attore = switch (ruolo) {
+            case AMMINISTRATORE -> new Amministratore(idAttore, username, email, pubBase58, pwdHash);
+            case RICONDIZIONATORE_LOOP_A -> new Ricondizionatore(idAttore, username, email, pubBase58, pwdHash);
+            case RICICLATORE_LOOP_B -> new Riciclatore(idAttore, username, email, pubBase58, pwdHash);
+            default -> new Attore(idAttore, username, email, ruolo, pubBase58, pwdHash);
+        };
+        attore.setPublicKeyX509Base64(pubX509Base64);
+        attore.setTimestampCreazione(timestampCreazione);
+        return attore;
+    }
+
     public Attore registraAttore(String username, String email, String rawPassword, RuoloAttore ruolo) {
         if (username == null || username.isBlank() || email == null || email.isBlank()) {
             throw new IllegalArgumentException("Username ed email obbligatori");
@@ -150,13 +170,16 @@ public class WorkflowOrchestrator {
         String pubBase58 = crypto.estraiPublicKeyBase58(kp.getPublic());
         String pwdHash = crypto.hashPassword(rawPassword);
 
-        Attore attore = switch (ruolo) {
-            case AMMINISTRATORE -> new Amministratore(UUID.randomUUID(), username.trim(), email.trim(), pubBase58, pwdHash);
-            case RICONDIZIONATORE_LOOP_A -> new Ricondizionatore(UUID.randomUUID(), username.trim(), email.trim(), pubBase58, pwdHash);
-            case RICICLATORE_LOOP_B -> new Riciclatore(UUID.randomUUID(), username.trim(), email.trim(), pubBase58, pwdHash);
-            default -> new Attore(UUID.randomUUID(), username.trim(), email.trim(), ruolo, pubBase58, pwdHash);
-        };
-        attore.setPublicKeyX509Base64(crypto.serializzaPublicKeyX509(kp.getPublic()));
+        Attore attore = creaIstanzaAttorePerRuolo(
+                UUID.randomUUID(),
+                username.trim(),
+                email.trim(),
+                ruolo,
+                pubBase58,
+                pwdHash,
+                crypto.serializzaPublicKeyX509(kp.getPublic()),
+                System.currentTimeMillis()
+        );
 
         scRegistration.registraIdentita(attore, kp.getPrivate(), kp.getPublic());
         usersByUsername.put(key, attore);
@@ -175,17 +198,50 @@ public class WorkflowOrchestrator {
         return attore;
     }
 
-    public String aggiornaRuoloUtente(Attore admin, String targetUsername, RuoloAttore nuovoRuolo) {
+    public synchronized String aggiornaRuoloUtente(Attore admin, String targetUsername, RuoloAttore nuovoRuolo) {
         verificaPermesso(admin, "GESTISCI_RUOLI");
+        if (nuovoRuolo == null) {
+            throw new IllegalArgumentException("Nuovo ruolo obbligatorio");
+        }
         Attore target = getAttore(targetUsername);
         if (target == null) {
             throw new IllegalArgumentException("Utente non trovato: " + targetUsername);
         }
+        if (target.getRuolo() == nuovoRuolo) {
+            throw new IllegalArgumentException("L'account " + target.getUsername() + " ha già il ruolo " + nuovoRuolo.name());
+        }
+        if (target.getRuolo() == RuoloAttore.AMMINISTRATORE && nuovoRuolo != RuoloAttore.AMMINISTRATORE) {
+            long adminCount = usersByUsername.values().stream()
+                    .filter(a -> a.getRuolo() == RuoloAttore.AMMINISTRATORE)
+                    .count();
+            if (adminCount <= 1) {
+                throw new IllegalStateException(
+                        "Impossibile revocare il ruolo all'unico AMMINISTRATORE attivo: promuovi prima un altro account ad AMMINISTRATORE.");
+            }
+        }
         KeyPair adminKp = keyPairsByUsername.get(admin.getUsername().toLowerCase());
+        RuoloAttore ruoloPrecedente = target.getRuolo();
         String tx = ((Amministratore) admin).aggiornaRuoloOnChain(
                 target, nuovoRuolo, adminKp.getPrivate(), adminKp.getPublic(), scRegistration);
+
+        // Sostituisce l'istanza in memoria con la sottoclasse corretta (evita ClassCastException su ruoli promossi)
+        Attore aggiornato = creaIstanzaAttorePerRuolo(
+                target.getIdAttore(),
+                target.getUsername(),
+                target.getEmail(),
+                nuovoRuolo,
+                target.getPublicKeySolana(),
+                target.getPassword(),
+                target.getPublicKeyX509Base64(),
+                target.getTimestampCreazione()
+        );
+        usersByUsername.put(target.getUsername().toLowerCase(), aggiornato);
+
         aggiungiNotifica("ALL", "INFO", "Aggiornamento ruolo RBAC on-chain",
-                "Il ruolo di " + target.getUsername() + " è stato aggiornato a " + nuovoRuolo.name(), null);
+                "Il ruolo di " + target.getUsername() + " è stato aggiornato da " + ruoloPrecedente.name()
+                        + " a " + nuovoRuolo.name() + " (Tx: " + tx.substring(0, Math.min(14, tx.length())) + "…)", null);
+        aggiungiNotifica(target.getUsername(), "INFO", "Il tuo ruolo è cambiato",
+                "Nuovo ruolo assegnato dall'amministratore " + admin.getUsername() + ": " + nuovoRuolo.name() + ".", null);
         return tx;
     }
 
@@ -491,7 +547,9 @@ public class WorkflowOrchestrator {
     }
 
     public List<Attore> listAttori() {
-        return new ArrayList<>(usersByUsername.values());
+        List<Attore> list = new ArrayList<>(usersByUsername.values());
+        list.sort((a, b) -> a.getUsername().compareToIgnoreCase(b.getUsername()));
+        return list;
     }
 
     public List<DispositivoAndroid> listDispositivi() {

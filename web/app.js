@@ -478,22 +478,75 @@ function renderAdminDevices(devices) {
   }).join("");
 }
 
+const ALL_ROLES = [
+  "UTENTE",
+  "OPERATORE",
+  "RICONDIZIONATORE_LOOP_A",
+  "RICICLATORE_LOOP_B",
+  "AMMINISTRATORE",
+];
+
 async function loadAdminUsers() {
   const users = await api("/api/auth/users");
-  $("adminUserSelect").innerHTML = users.map((u) => `<option value="${esc(u.username)}">${esc(u.username)} — ${esc(u.ruolo)}</option>`).join("");
   $("usersTableWrap").innerHTML = `
     <table class="table">
-      <thead><tr><th>Username</th><th>Email</th><th>Ruolo RBAC</th><th>Chiave Pubblica Solana</th></tr></thead>
-      <tbody>${users.map((u) => `
+      <thead>
         <tr>
-          <td><strong>${esc(u.username)}</strong></td>
+          <th>Username</th>
+          <th>Email</th>
+          <th>Ruolo attuale</th>
+          <th>Chiave Pubblica Solana</th>
+          <th>Nuovo ruolo</th>
+          <th>Azione</th>
+        </tr>
+      </thead>
+      <tbody>${users.map((u, idx) => {
+        const isMe = state.user && u.username.toLowerCase() === state.user.username.toLowerCase();
+        const opts = ALL_ROLES.map((r) => `<option value="${r}" ${r === u.ruolo ? "selected" : ""}>${r}</option>`).join("");
+        return `
+        <tr>
+          <td><strong>${esc(u.username)}</strong>${isMe ? ` <span class="badge badge-green">tu</span>` : ""}</td>
           <td>${esc(u.email)}</td>
           <td><span class="badge badge-cyan">${esc(u.ruolo)}</span></td>
-          <td class="mono">${esc(u.publicKeySolana.slice(0, 18))}…</td>
-        </tr>`).join("")}
+          <td class="mono">${esc(u.publicKeySolana.slice(0, 16))}…</td>
+          <td>
+            <select id="roleSel-${idx}" style="padding:5px 8px;font-size:12px">
+              ${opts}
+            </select>
+          </td>
+          <td>
+            <button class="btn btn-sm btn-primary" data-username="${esc(u.username)}" onclick="updateAccountRole(this.dataset.username, ${idx})">
+              Aggiorna ruolo
+            </button>
+          </td>
+        </tr>`;
+      }).join("")}
       </tbody>
     </table>
   `;
+}
+
+async function updateAccountRole(username, idx) {
+  const sel = $(`roleSel-${idx}`);
+  if (!sel) return;
+  const nuovoRuolo = sel.value;
+  try {
+    const res = await api("/api/admin/roles", {
+      method: "POST",
+      body: JSON.stringify({ username, ruolo: nuovoRuolo }),
+    });
+    const txShort = (res.txSignature || "").slice(0, 14);
+    showToast(`Ruolo di ${username} aggiornato a ${nuovoRuolo} (Tx: ${txShort}…)`);
+    if (state.user && username.toLowerCase() === state.user.username.toLowerCase()) {
+      const me = await api("/api/auth/me");
+      saveSession(state.token, me.user);
+      await enterApp();
+    } else {
+      await loadAdminUsers();
+    }
+  } catch (e) {
+    showToast(e.message, true);
+  }
 }
 
 // ---- CONDIVISI (Verifica CU-20, Notifiche, Explorer, Scheda DPP) ----
@@ -840,17 +893,6 @@ $("btnAnalizzaCV").addEventListener("click", async () => {
     `;
     showToast(`Analisi CV completata: ${idx.classeAssegnata} → ${idx.percorso}`);
     await refreshWorkspace();
-  } catch (e) { showToast(e.message, true); }
-});
-
-$("btnUpdateRole").addEventListener("click", async () => {
-  try {
-    await api("/api/admin/roles", {
-      method: "POST",
-      body: JSON.stringify({ username: $("adminUserSelect").value, ruolo: $("adminRoleSelect").value }),
-    });
-    showToast("Ruolo aggiornato on-chain con firma Ed25519!");
-    await loadAdminUsers();
   } catch (e) { showToast(e.message, true); }
 });
 

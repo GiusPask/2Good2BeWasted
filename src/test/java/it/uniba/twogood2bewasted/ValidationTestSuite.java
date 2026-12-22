@@ -526,6 +526,43 @@ public class ValidationTestSuite {
             assertThrows(SecurityException.class, () -> orch.requireDispositivoVisibile(utente2, devA.getCodiceUnivoco()), "Altro utente non può vedere dispositivo altrui");
             return String.format("Isolamento OK: Admin=5, Utente2=0, LoopA=%d, LoopB=%d", loopA.size(), loopB.size());
         });
+
+        runTest("E2E-07", "E2E", "Aggiornamento ruolo dinamico su qualsiasi account (incluso admin)", "RF-01, RF-16, CU-03", () -> {
+            WorkflowOrchestrator orch = new WorkflowOrchestrator(tmpBase.resolve("e2e07"));
+            orch.seedDemoData();
+            Attore admin = orch.getAttore("admin");
+            orch.registraAttore("dinamico", "dinamico@test.it", "pass123", RuoloAttore.UTENTE);
+
+            // Impossibile declassare l'unico amministratore attivo
+            assertThrows(IllegalStateException.class, () ->
+                    orch.aggiornaRuoloUtente(admin, "admin", RuoloAttore.OPERATORE),
+                    "Doveva impedire il declassamento dell'unico admin");
+
+            // Promozione UTENTE -> RICONDIZIONATORE_LOOP_A ed esecuzione Loop A senza ClassCastException
+            DispositivoAndroid devA = orch.listDispositivi().stream()
+                    .filter(d -> d.getStato() == StatoDispositivo.INSTRADATO_LOOP_A).findFirst().orElseThrow();
+            orch.aggiornaRuoloUtente(admin, "dinamico", RuoloAttore.RICONDIZIONATORE_LOOP_A);
+            Attore asLoopA = orch.getAttore("dinamico");
+            orch.completaCicloLoop(asLoopA, devA.getCodiceUnivoco(), true, "Completato da account promosso a Loop A");
+            assertTrue(devA.getStato() == StatoDispositivo.COMPLETATO, "Loop A completato da account promosso");
+
+            // Cambio ruolo RICONDIZIONATORE_LOOP_A -> RICICLATORE_LOOP_B ed esecuzione Loop B
+            DispositivoAndroid devB = orch.listDispositivi().stream()
+                    .filter(d -> d.getStato() == StatoDispositivo.INSTRADATO_LOOP_B).findFirst().orElseThrow();
+            orch.aggiornaRuoloUtente(admin, "dinamico", RuoloAttore.RICICLATORE_LOOP_B);
+            Attore asLoopB = orch.getAttore("dinamico");
+            orch.completaCicloLoop(asLoopB, devB.getCodiceUnivoco(), true, "Completato da account promosso a Loop B");
+            assertTrue(devB.getStato() == StatoDispositivo.COMPLETATO, "Loop B completato da account promosso");
+
+            // Promozione ad AMMINISTRATORE -> ora esistono 2 admin e il nuovo può cambiare ruolo al vecchio admin
+            orch.aggiornaRuoloUtente(admin, "dinamico", RuoloAttore.AMMINISTRATORE);
+            Attore newAdmin = orch.getAttore("dinamico");
+            orch.aggiornaRuoloUtente(newAdmin, "admin", RuoloAttore.OPERATORE);
+            assertTrue(orch.getAttore("admin").getRuolo() == RuoloAttore.OPERATORE, "Vecchio admin non aggiornato a OPERATORE");
+            assertTrue(orch.getScRegistration().verificaRuoloOnChain(orch.getAttore("admin").getPublicKeySolana(), RuoloAttore.OPERATORE),
+                    "Ruolo on-chain del vecchio admin non aggiornato");
+            return "Promozioni dinamiche UTENTE -> LOOP_A -> LOOP_B -> ADMIN e declassamento ex-admin verificati";
+        });
     }
 
     // ==================== TEST REQUISITI NON FUNZIONALI (RNF-01..RNF-07) ====================

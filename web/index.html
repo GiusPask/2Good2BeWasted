@@ -264,46 +264,30 @@
 
       <!-- TAB: AMMINISTRATORE — Gestione Ruoli & Utenti (CU-03) -->
       <section id="tab-admin-users" class="tab-panel">
-        <div class="two-col">
-          <div class="card">
-            <h3>Aggiorna Ruolo RBAC on-chain (CU-03)</h3>
-            <div class="form-row"><label for="adminUserSelect">Attore esistente</label><select id="adminUserSelect"></select></div>
+        <div class="card">
+          <h3>Elenco completo account — Aggiorna ruolo RBAC on-chain (CU-03)</h3>
+          <p class="muted" style="margin-top:0">Ogni riga consente di modificare il ruolo dell'account corrispondente e firmare la transazione Ed25519 su Smart Contract Registration. Non è possibile rimuovere il ruolo all'unico <strong>AMMINISTRATORE</strong> attivo.</p>
+          <div id="usersTableWrap" style="overflow-x:auto"></div>
+        </div>
+
+        <div class="card">
+          <h3>Crea nuovo account operativo / utente / admin</h3>
+          <div class="form-grid">
+            <div class="form-row"><label for="newUserName">Username</label><input id="newUserName" type="text" placeholder="es. operatore2" /></div>
+            <div class="form-row"><label for="newUserEmail">Email</label><input id="newUserEmail" type="email" placeholder="op2@2good2bewasted.it" /></div>
+            <div class="form-row"><label for="newUserPwd">Password</label><input id="newUserPwd" type="password" value="password123" /></div>
             <div class="form-row">
-              <label for="adminRoleSelect">Nuovo ruolo</label>
-              <select id="adminRoleSelect">
-                <option value="UTENTE">UTENTE</option>
+              <label for="newUserRole">Ruolo assegnato</label>
+              <select id="newUserRole">
                 <option value="OPERATORE">OPERATORE</option>
                 <option value="RICONDIZIONATORE_LOOP_A">RICONDIZIONATORE_LOOP_A</option>
                 <option value="RICICLATORE_LOOP_B">RICICLATORE_LOOP_B</option>
+                <option value="UTENTE">UTENTE</option>
                 <option value="AMMINISTRATORE">AMMINISTRATORE</option>
               </select>
             </div>
-            <button class="btn btn-primary" id="btnUpdateRole">Firma Ed25519 &amp; aggiorna ruolo</button>
           </div>
-
-          <div class="card">
-            <h3>Crea nuovo account operativo / admin</h3>
-            <div class="form-grid">
-              <div class="form-row"><label for="newUserName">Username</label><input id="newUserName" type="text" placeholder="es. operatore2" /></div>
-              <div class="form-row"><label for="newUserEmail">Email</label><input id="newUserEmail" type="email" placeholder="op2@2good2bewasted.it" /></div>
-              <div class="form-row"><label for="newUserPwd">Password</label><input id="newUserPwd" type="password" value="password123" /></div>
-              <div class="form-row">
-                <label for="newUserRole">Ruolo assegnato</label>
-                <select id="newUserRole">
-                  <option value="OPERATORE">OPERATORE</option>
-                  <option value="RICONDIZIONATORE_LOOP_A">RICONDIZIONATORE_LOOP_A</option>
-                  <option value="RICICLATORE_LOOP_B">RICICLATORE_LOOP_B</option>
-                  <option value="UTENTE">UTENTE</option>
-                  <option value="AMMINISTRATORE">AMMINISTRATORE</option>
-                </select>
-              </div>
-            </div>
-            <button class="btn btn-cyan" id="btnCreateUser">Registra account on-chain</button>
-          </div>
-        </div>
-        <div class="card">
-          <h3>Elenco attori registrati su Smart Contract Registration</h3>
-          <div id="usersTableWrap"></div>
+          <button class="btn btn-cyan" id="btnCreateUser">Registra account on-chain</button>
         </div>
       </section>
 
