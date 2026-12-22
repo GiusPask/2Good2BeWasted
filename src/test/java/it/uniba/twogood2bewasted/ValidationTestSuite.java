@@ -498,6 +498,34 @@ public class ValidationTestSuite {
             assertTrue(crypto.verificaIntegritaByteByByte(crypto.calcolaHashSHA256(certBytes), pda.getCertHashSha256()), "Integrità post-riavvio fallita");
             return "PostgreSQL JSONB, IPFS e Solana Ledger ricaricati con integrità 100%";
         });
+
+        runTest("E2E-06", "E2E", "Isolamento visibilità e azioni RBAC per tutti i 5 ruoli", "RF-01, RF-04, RF-13, CU-03", () -> {
+            WorkflowOrchestrator orch = new WorkflowOrchestrator(tmpBase.resolve("e2e06"));
+            orch.seedDemoData();
+            Attore utente = orch.getAttore("utente");
+            Attore utente2 = orch.registraAttore("altro.utente", "altro@test.it", "pass123", RuoloAttore.UTENTE);
+            Attore op = orch.getAttore("operatore");
+            Attore ricond = orch.getAttore("ricondizionatore");
+            Attore ricicl = orch.getAttore("riciclatore");
+            Attore admin = orch.getAttore("admin");
+
+            assertTrue(orch.listDispositiviPerAttore(admin).size() == 5, "Admin deve vedere tutti e 5 i dispositivi");
+            assertTrue(orch.listDispositiviPerAttore(utente).size() == 5, "utente possiede i 5 dispositivi demo");
+            assertTrue(orch.listDispositiviPerAttore(utente2).isEmpty(), "altro.utente non deve vedere dispositivi altrui");
+            assertTrue(orch.listDispositiviPerAttore(op).size() == 5, "Operatore vede i dispositivi spediti/in lavorazione");
+
+            List<DispositivoAndroid> loopA = orch.listDispositiviPerAttore(ricond);
+            List<DispositivoAndroid> loopB = orch.listDispositiviPerAttore(ricicl);
+            assertTrue(loopA.stream().allMatch(d -> d.getIndiceRiparabilita().getPercorso() == PercorsoSmaltimento.LOOP_A_RICONDIZIONAMENTO), "Ricondizionatore deve vedere solo Loop A");
+            assertTrue(loopB.stream().allMatch(d -> d.getIndiceRiparabilita().getPercorso() == PercorsoSmaltimento.LOOP_B_RICICLO_MATERIE_PRIME), "Riciclatore deve vedere solo Loop B");
+            assertTrue(loopA.stream().anyMatch(d -> d.getStato() == StatoDispositivo.INSTRADATO_LOOP_A), "Coda Loop A deve contenere almeno un dispositivo attivo");
+            assertTrue(loopB.stream().anyMatch(d -> d.getStato() == StatoDispositivo.INSTRADATO_LOOP_B), "Coda Loop B deve contenere almeno un dispositivo attivo");
+
+            DispositivoAndroid devA = loopA.stream().filter(d -> d.getStato() == StatoDispositivo.INSTRADATO_LOOP_A).findFirst().orElseThrow();
+            assertThrows(SecurityException.class, () -> orch.requireDispositivoVisibile(ricicl, devA.getCodiceUnivoco()), "Riciclatore non può vedere dispositivo Loop A");
+            assertThrows(SecurityException.class, () -> orch.requireDispositivoVisibile(utente2, devA.getCodiceUnivoco()), "Altro utente non può vedere dispositivo altrui");
+            return String.format("Isolamento OK: Admin=5, Utente2=0, LoopA=%d, LoopB=%d", loopA.size(), loopB.size());
+        });
     }
 
     // ==================== TEST REQUISITI NON FUNZIONALI (RNF-01..RNF-07) ====================

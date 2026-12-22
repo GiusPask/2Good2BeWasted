@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -28,12 +29,15 @@ import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 
 /**
- * Server HTTP REST integrato (JDK 17 com.sun.net.httpserver) per servire la Web App SPA e le API 2Good2BeWasted.
+ * Server HTTP REST con autenticazione Bearer Token obbligatoria e controllo RBAC rigoroso.
+ * Nessun fallback implicito: ogni endpoint protetto restituisce 401 senza sessione valida
+ * e 403 se il ruolo autenticato non ha i permessi richiesti.
  */
 public class WebServer {
     private final WorkflowOrchestrator orchestrator;
@@ -70,117 +74,149 @@ public class WebServer {
                 sendText(ex, 204, "", "text/plain");
                 return;
             }
+
+            // ---- Endpoint pubblici ----
             if (path.equals("/api/health") && method.equals("GET")) {
-                sendJson(ex, 200, Map.of("status", "OK", "service", "2Good2BeWasted", "version", "1.0.0"));
+                sendJson(ex, 200, Map.of("status", "OK", "service", "2Good2BeWasted", "version", "1.1.0", "rbac", "STRICT"));
                 return;
             }
             if (path.equals("/api/auth/login") && method.equals("POST")) {
                 Map<String, Object> body = readJson(ex);
                 Attore a = orchestrator.autentica(str(body, "username"), str(body, "password"));
                 String token = UUID.randomUUID().toString();
-                sessions.put(token, a.getUsername());
-                Map<String, Object> resp = new LinkedHashMap<>();
-                resp.put("token", token);
-                resp.put("user", userDto(a));
-                sendJson(ex, 200, resp);
+                sessions.put(token, a.getUsername().toLowerCase());
+                sendJson(ex, 200, Map.of("token", token, "user", userDto(a)));
                 return;
             }
             if (path.equals("/api/auth/register") && method.equals("POST")) {
+                // La registrazione pubblica crea SEMPRE account UTENTE (prevenzione privilege escalation)
                 Map<String, Object> body = readJson(ex);
-                RuoloAttore ruolo = body.containsKey("ruolo")
-                        ? RuoloAttore.valueOf(str(body, "ruolo"))
-                        : RuoloAttore.UTENTE;
                 Attore a = orchestrator.registraAttore(
-                        str(body, "username"), str(body, "email"), str(body, "password"), ruolo);
+                        str(body, "username"), str(body, "email"), str(body, "password"), RuoloAttore.UTENTE);
                 String token = UUID.randomUUID().toString();
-                sessions.put(token, a.getUsername());
+                sessions.put(token, a.getUsername().toLowerCase());
                 sendJson(ex, 201, Map.of("token", token, "user", userDto(a)));
                 return;
             }
+
+            // ---- Tutti gli endpoint successivi richiedono Bearer Token valido (HTTP 401) ----
+            Attore actor = authenticateRequest(ex);
+            if (actor == null) {
+                sendJson(ex, 401, Map.of("error", "Autenticazione richiesta: effettua il login."));
+                return;
+            }
+
+            if (path.equals("/api/auth/me") && method.equals("GET")) {
+                sendJson(ex, 200, Map.of("user", userDto(actor)));
+                return;
+            }
+            if (path.equals("/api/auth/logout") && method.equals("POST")) {
+                String token = extractToken(ex);
+                if (token != null) sessions.remove(token);
+                sendJson(ex, 200, Map.of("status", "LOGGED_OUT"));
+                return;
+            }
+
+            // ---- Gestione utenti & ruoli (solo AMMINISTRATORE) ----
             if (path.equals("/api/auth/users") && method.equals("GET")) {
+                requireRoles(actor, RuoloAttore.AMMINISTRATORE);
                 List<Map<String, Object>> list = new ArrayList<>();
                 for (Attore a : orchestrator.listAttori()) list.add(userDto(a));
                 sendJson(ex, 200, list);
                 return;
             }
             if (path.equals("/api/admin/roles") && method.equals("POST")) {
-                Attore admin = requireActor(ex, "admin");
+                requireRoles(actor, RuoloAttore.AMMINISTRATORE);
                 Map<String, Object> body = readJson(ex);
                 String tx = orchestrator.aggiornaRuoloUtente(
-                        admin, str(body, "username"), RuoloAttore.valueOf(str(body, "ruolo")));
+                        actor, str(body, "username"), RuoloAttore.valueOf(str(body, "ruolo")));
                 sendJson(ex, 200, Map.of("status", "AGGIORNATO", "txSignature", tx));
                 return;
             }
+            if (path.equals("/api/admin/users") && method.equals("POST")) {
+                requireRoles(actor, RuoloAttore.AMMINISTRATORE);
+                Map<String, Object> body = readJson(ex);
+                RuoloAttore ruolo = RuoloAttore.valueOf(str(body, "ruolo"));
+                Attore created = orchestrator.registraAttore(
+                        str(body, "username"), str(body, "email"), str(body, "password"), ruolo);
+                sendJson(ex, 201, Map.of("user", userDto(created)));
+                return;
+            }
+
+            // ---- Fase 1: Conferimento & DPP EPREL (solo UTENTE) ----
             if (path.equals("/api/dpp/presets") && method.equals("GET")) {
+                requireRoles(actor, RuoloAttore.UTENTE);
                 sendJson(ex, 200, EprelRegistry.listPresets());
                 return;
             }
             if (path.equals("/api/dpp/parse-preview") && method.equals("POST")) {
+                requireRoles(actor, RuoloAttore.UTENTE);
                 Map<String, Object> body = readJson(ex);
-                String qr = str(body, "qrPayload");
-                DigitalProductPassport dpp = DigitalProductPassport.daQrPayload(UUID.randomUUID(), qr);
-                sendJson(ex, 200, Map.of(
-                        "valido", dpp.validaQRcode(),
-                        "dpp", dpp.toMap()
-                ));
+                DigitalProductPassport dpp = DigitalProductPassport.daQrPayload(UUID.randomUUID(), str(body, "qrPayload"));
+                sendJson(ex, 200, Map.of("valido", dpp.validaQRcode(), "dpp", dpp.toMap()));
                 return;
             }
+            if (path.equals("/api/devices/conferisci") && method.equals("POST")) {
+                requireRoles(actor, RuoloAttore.UTENTE);
+                Map<String, Object> body = readJson(ex);
+                String qr = str(body, "qrPayload");
+                Object qObj = body.get("questionario");
+                String qJson = qObj instanceof String s ? s : JsonUtil.stringify(qObj);
+                DispositivoAndroid dev = orchestrator.conferisciDispositivo(actor, qr, qJson);
+                sendJson(ex, 201, dev.toMap());
+                return;
+            }
+
+            // ---- Elenco dispositivi filtrato per ruolo ----
             if (path.equals("/api/devices") && method.equals("GET")) {
                 List<Map<String, Object>> list = new ArrayList<>();
-                for (DispositivoAndroid d : orchestrator.listDispositivi()) {
+                for (DispositivoAndroid d : orchestrator.listDispositiviPerAttore(actor)) {
                     list.add(d.toMap());
                 }
                 sendJson(ex, 200, list);
                 return;
             }
-            if (path.equals("/api/devices/conferisci") && method.equals("POST")) {
-                Attore user = requireActor(ex, "utente");
-                Map<String, Object> body = readJson(ex);
-                String qr = str(body, "qrPayload");
-                Object qObj = body.get("questionario");
-                String qJson = qObj instanceof String s ? s : JsonUtil.stringify(qObj);
-                DispositivoAndroid dev = orchestrator.conferisciDispositivo(user, qr, qJson);
-                sendJson(ex, 201, dev.toMap());
-                return;
-            }
+
+            // ---- Operazioni su singolo dispositivo ----
             if (path.startsWith("/api/devices/")) {
                 String rest = path.substring("/api/devices/".length());
                 String[] parts = rest.split("/");
                 UUID id = UUID.fromString(parts[0]);
 
                 if (parts.length == 1 && method.equals("GET")) {
-                    sendJson(ex, 200, orchestrator.requireDispositivo(id).toMap());
+                    sendJson(ex, 200, orchestrator.requireDispositivoVisibile(actor, id).toMap());
                     return;
                 }
                 String action = parts.length >= 2 ? parts[1] : "";
                 switch (action) {
                     case "spedizione" -> {
-                        Attore u = requireActor(ex, "utente");
+                        requireRoles(actor, RuoloAttore.UTENTE);
+                        DispositivoAndroid own = orchestrator.requireDispositivoVisibile(actor, id);
                         Map<String, Object> body = readJson(ex);
-                        DispositivoAndroid d = orchestrator.registraSpedizione(u, id, str(body, "corriere"), str(body, "tracking"));
+                        DispositivoAndroid d = orchestrator.registraSpedizione(actor, own.getCodiceUnivoco(), str(body, "corriere"), str(body, "tracking"));
                         sendJson(ex, 200, d.toMap());
                     }
                     case "ricezione" -> {
-                        Attore op = requireActor(ex, "operatore");
-                        DispositivoAndroid d = orchestrator.confermaRicezione(op, id);
+                        requireRoles(actor, RuoloAttore.OPERATORE);
+                        DispositivoAndroid d = orchestrator.confermaRicezione(actor, id);
                         sendJson(ex, 200, d.toMap());
                     }
                     case "wiping" -> {
-                        Attore op = requireActor(ex, "operatore");
+                        requireRoles(actor, RuoloAttore.OPERATORE);
                         Map<String, Object> body = readJson(ex);
                         int durata = intVal(body, "durataMinuti", 18);
                         boolean guasto = boolVal(body, "guastoHardware", false);
                         boolean residui = boolVal(body, "residuiDati", false);
                         int bad = intVal(body, "badSectors", 0);
-                        CertificatoSanitizzazione cert = orchestrator.eseguiDataWipingECertifica(op, id, durata, guasto, residui, bad);
+                        CertificatoSanitizzazione cert = orchestrator.eseguiDataWipingECertifica(actor, id, durata, guasto, residui, bad);
                         sendJson(ex, 200, cert.toMap());
                     }
                     case "cv-analisi" -> {
-                        Attore op = requireActor(ex, "operatore");
+                        requireRoles(actor, RuoloAttore.OPERATORE);
                         Map<String, Object> body = readJson(ex);
                         Map<Componente, byte[]> images = buildImagesFromRequest(body);
                         Map<Componente, Float> hitl = buildHitlFromRequest(body);
-                        IndiceRiparabilita idx = orchestrator.eseguiAnalisiCVeInstrada(op, id, images, hitl);
+                        IndiceRiparabilita idx = orchestrator.eseguiAnalisiCVeInstrada(actor, id, images, hitl);
                         sendJson(ex, 200, Map.of(
                                 "indice", idx.toMap(),
                                 "analisiCV", idx.getAnalisiCV().toMap(),
@@ -188,30 +224,36 @@ public class WebServer {
                         ));
                     }
                     case "completa-loop" -> {
+                        requireRoles(actor, RuoloAttore.RICONDIZIONATORE_LOOP_A, RuoloAttore.RICICLATORE_LOOP_B);
+                        DispositivoAndroid d = orchestrator.requireDispositivoVisibile(actor, id);
                         Map<String, Object> body = readJson(ex);
-                        DispositivoAndroid d = orchestrator.requireDispositivo(id);
-                        String fallbackUser = d.getStato().name().contains("LOOP_B") ? "riciclatore" : "ricondizionatore";
-                        Attore esecutore = requireActor(ex, fallbackUser);
                         boolean esito = boolVal(body, "esitoPositivo", true);
-                        String note = str(body, "note");
-                        String tx = orchestrator.completaCicloLoop(esecutore, id, esito, note);
+                        String noteComposta = componiNoteLoop(body);
+                        String tx = orchestrator.completaCicloLoop(actor, id, esito, noteComposta);
                         sendJson(ex, 200, Map.of("txSignature", tx, "dispositivo", d.toMap()));
                     }
                     case "verifica-integrita" -> {
+                        requireRoles(actor, RuoloAttore.UTENTE, RuoloAttore.OPERATORE, RuoloAttore.AMMINISTRATORE);
+                        orchestrator.requireDispositivoVisibile(actor, id);
                         Map<String, Object> v = orchestrator.verificaIntegritaCertificato(id);
                         sendJson(ex, 200, v);
                     }
                     case "demo-tamper" -> {
+                        requireRoles(actor, RuoloAttore.AMMINISTRATORE);
                         orchestrator.simulaManomissioneCertificato(id);
                         sendJson(ex, 200, Map.of("status", "MANOMISSIONE_SIMULATA", "codiceUnivoco", id.toString()));
                     }
                     case "image" -> {
+                        // Le foto diagnostiche interne non sono esposte all'UTENTE finale
+                        requireRoles(actor, RuoloAttore.OPERATORE, RuoloAttore.RICONDIZIONATORE_LOOP_A,
+                                RuoloAttore.RICICLATORE_LOOP_B, RuoloAttore.AMMINISTRATORE);
+                        DispositivoAndroid dev = orchestrator.requireDispositivoVisibile(actor, id);
                         if (parts.length < 3) {
                             sendJson(ex, 400, Map.of("error", "Specificare componente"));
                             return;
                         }
                         Componente comp = Componente.valueOf(parts[2].toUpperCase());
-                        byte[] png = orchestrator.requireDispositivo(id).getImmagineComponente(comp);
+                        byte[] png = dev.getImmagineComponente(comp);
                         if (png == null) {
                             sendJson(ex, 404, Map.of("error", "Immagine non disponibile"));
                             return;
@@ -226,24 +268,34 @@ public class WebServer {
                 }
                 return;
             }
+
+            // ---- Explorer infrastruttura (RF-04, RF-13, CU-15) ----
             if (path.equals("/api/explorer/solana") && method.equals("GET")) {
+                requireRoles(actor, RuoloAttore.AMMINISTRATORE, RuoloAttore.OPERATORE);
                 sendJson(ex, 200, orchestrator.getSolanaLedger().getExplorerSnapshot());
                 return;
             }
             if (path.equals("/api/explorer/ipfs") && method.equals("GET")) {
+                requireRoles(actor, RuoloAttore.OPERATORE, RuoloAttore.AMMINISTRATORE);
                 sendJson(ex, 200, orchestrator.getIpfsRepo().listObjectsMetadata());
                 return;
             }
             if (path.equals("/api/explorer/postgres") && method.equals("GET")) {
+                requireRoles(actor, RuoloAttore.OPERATORE, RuoloAttore.AMMINISTRATORE);
                 sendJson(ex, 200, orchestrator.getPostgresRepo().getExplorerSnapshot());
                 return;
             }
+
+            // ---- Notifiche filtrate per ruolo/utente ----
             if (path.equals("/api/notifications") && method.equals("GET")) {
                 List<Map<String, Object>> out = new ArrayList<>();
-                for (NotificaSistema n : orchestrator.listNotifiche()) out.add(n.toMap());
+                for (NotificaSistema n : orchestrator.listNotifichePerAttore(actor)) {
+                    out.add(n.toMap());
+                }
                 sendJson(ex, 200, out);
                 return;
             }
+
             sendJson(ex, 404, Map.of("error", "Endpoint non trovato: " + path));
         } catch (SecurityException se) {
             sendJson(ex, 403, Map.of("error", se.getMessage()));
@@ -252,6 +304,53 @@ public class WebServer {
         } catch (Exception e) {
             sendJson(ex, 500, Map.of("error", "Errore interno: " + e.getMessage()));
         }
+    }
+
+    private String componiNoteLoop(Map<String, Object> body) {
+        String note = str(body, "note");
+        List<String> extra = new ArrayList<>();
+        if (body.get("componentiSostituiti") instanceof List<?> compList && !compList.isEmpty()) {
+            extra.add("Componenti sostituiti: " + String.join(", ", compList.stream().map(String::valueOf).toList()));
+        }
+        if (body.get("materieRecuperate") instanceof List<?> matList && !matList.isEmpty()) {
+            extra.add("Materie prime recuperate: " + String.join(", ", matList.stream().map(String::valueOf).toList()));
+        }
+        if (extra.isEmpty()) return note;
+        String prefix = String.join(" | ", extra);
+        return note.isBlank() ? prefix : prefix + " — " + note;
+    }
+
+    private void requireRoles(Attore actor, RuoloAttore... allowed) {
+        Set<RuoloAttore> set = Set.of(allowed);
+        if (!set.contains(actor.getRuolo())) {
+            throw new SecurityException("Accesso negato: il ruolo " + actor.getRuolo()
+                    + " non è autorizzato per questa operazione.");
+        }
+    }
+
+    private Attore authenticateRequest(HttpExchange ex) {
+        String token = extractToken(ex);
+        if (token == null || token.isBlank()) return null;
+        String username = sessions.get(token);
+        if (username == null) return null;
+        return orchestrator.getAttore(username);
+    }
+
+    private String extractToken(HttpExchange ex) {
+        String auth = ex.getRequestHeaders().getFirst("Authorization");
+        if (auth != null && auth.startsWith("Bearer ")) {
+            return auth.substring(7).trim();
+        }
+        // Fallback query param SOLO per i tag <img src="/api/devices/{id}/image/... ?token=...">
+        String query = ex.getRequestURI().getRawQuery();
+        if (query != null && !query.isBlank()) {
+            for (String pair : query.split("&")) {
+                if (pair.startsWith("token=")) {
+                    return URLDecoder.decode(pair.substring(6), StandardCharsets.UTF_8);
+                }
+            }
+        }
+        return null;
     }
 
     @SuppressWarnings("unchecked")
@@ -330,24 +429,6 @@ public class WebServer {
         }
     }
 
-    private Attore requireActor(HttpExchange ex, String fallbackHeaderOrDemo) {
-        String auth = ex.getRequestHeaders().getFirst("Authorization");
-        if (auth != null && auth.startsWith("Bearer ")) {
-            String token = auth.substring(7).trim();
-            String username = sessions.get(token);
-            if (username != null) {
-                Attore a = orchestrator.getAttore(username);
-                if (a != null) return a;
-            }
-        }
-        String xUser = ex.getRequestHeaders().getFirst("X-Demo-User");
-        if (xUser != null && !xUser.isBlank()) {
-            Attore a = orchestrator.getAttore(xUser.trim());
-            if (a != null) return a;
-        }
-        return orchestrator.getAttore(fallbackHeaderOrDemo);
-    }
-
     private Map<String, Object> userDto(Attore a) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("idAttore", a.getIdAttore().toString());
@@ -373,7 +454,7 @@ public class WebServer {
     private void sendText(HttpExchange ex, int status, String body, String contentType) throws IOException {
         ex.getResponseHeaders().set("Content-Type", contentType);
         ex.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
-        ex.getResponseHeaders().set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Demo-User");
+        ex.getResponseHeaders().set("Access-Control-Allow-Headers", "Content-Type, Authorization");
         ex.getResponseHeaders().set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
         ex.sendResponseHeaders(status, status == 204 ? -1 : bytes.length);

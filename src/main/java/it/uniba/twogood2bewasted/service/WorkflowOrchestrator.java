@@ -104,11 +104,36 @@ public class WorkflowOrchestrator {
                 Map.of());
         completaCicloLoop(ricicl, d2.getCodiceUnivoco(), true, "Recuperati 0.03g oro, 14g rame e cobalto dalla batteria.");
 
-        // Demo 3: Samsung SM-F976B (EPREL 2600776, Indice UE 2,78, Classe C) -> SPEDITO (pronto per la demo live Fasi 2-3-4)
+        // Demo 3: Samsung SM-F976B (EPREL 2600776, Indice UE 2,78, Classe C) -> SPEDITO (coda OPERATORE Fasi 2-3)
         String qr3 = "https://eprel.ec.europa.eu/qr/2600776";
         String q3 = "{\"accensione\":\"SI\",\"schermo\":\"GRAFFIO_LIEVE\",\"batteria\":\"USURATA\",\"schedaMadre\":\"INTEGRO\",\"sensori\":\"OK\"}";
         DispositivoAndroid d3 = conferisciDispositivo(utente, qr3, q3);
         registraSpedizione(utente, d3.getCodiceUnivoco(), "UPS", "1Z999AA10123456784");
+
+        // Demo 4: Google Pixel 8 (EPREL 2600891, Classe B) -> INSTRADATO_LOOP_A (coda RICONDIZIONATORE_LOOP_A)
+        String qr4 = "https://eprel.ec.europa.eu/qr/2600891";
+        String q4 = "{\"accensione\":\"SI\",\"schermo\":\"INTEGRO\",\"batteria\":\"USURATA\",\"schedaMadre\":\"INTEGRO\",\"sensori\":\"OK\"}";
+        DispositivoAndroid d4 = conferisciDispositivo(utente, qr4, q4);
+        registraSpedizione(utente, d4.getCodiceUnivoco(), "BRT", "BRT2G2BW004A");
+        confermaRicezione(operatore, d4.getCodiceUnivoco());
+        eseguiDataWipingECertifica(operatore, d4.getCodiceUnivoco(), 16, false, false, 0);
+        eseguiAnalisiCVeInstrada(operatore, d4.getCodiceUnivoco(),
+                DemoImageFactory.generaSetCompleto(DemoImageFactory.LivelloDanno.INTEGRO,
+                        Map.of(Componente.BATTERIA, DemoImageFactory.LivelloDanno.MEDIO)),
+                Map.of());
+
+        // Demo 5: Samsung Galaxy S24 (EPREL 2600412, Classe E) -> INSTRADATO_LOOP_B (coda RICICLATORE_LOOP_B)
+        String qr5 = "https://eprel.ec.europa.eu/qr/2600412";
+        String q5 = "{\"accensione\":\"NO\",\"schermo\":\"INCRINATO\",\"batteria\":\"GONFIA\",\"schedaMadre\":\"DANNEGGIATA\",\"sensori\":\"NON_FUNZIONANTI\"}";
+        DispositivoAndroid d5 = conferisciDispositivo(utente, qr5, q5);
+        registraSpedizione(utente, d5.getCodiceUnivoco(), "FEDEX", "FDX2G2BW005B");
+        confermaRicezione(operatore, d5.getCodiceUnivoco());
+        eseguiDataWipingECertifica(operatore, d5.getCodiceUnivoco(), 24, false, false, 0);
+        eseguiAnalisiCVeInstrada(operatore, d5.getCodiceUnivoco(),
+                DemoImageFactory.generaSetCompleto(DemoImageFactory.LivelloDanno.MEDIO,
+                        Map.of(Componente.SCHEDA_MADRE, DemoImageFactory.LivelloDanno.CRITICO,
+                               Componente.BATTERIA, DemoImageFactory.LivelloDanno.CRITICO)),
+                Map.of());
     }
 
     // ---- FASE 1: Autenticazione & Conferimento (CU-01..CU-08) ----
@@ -477,9 +502,63 @@ public class WorkflowOrchestrator {
         return list;
     }
 
+    /**
+     * Filtra rigorosamente i dispositivi visibili in base al ruolo RBAC dell'attore autenticato.
+     */
+    public List<DispositivoAndroid> listDispositiviPerAttore(Attore attore) {
+        if (attore == null) return List.of();
+        List<DispositivoAndroid> all = listDispositivi();
+        return switch (attore.getRuolo()) {
+            case AMMINISTRATORE -> all;
+            case UTENTE -> all.stream()
+                    .filter(d -> attore.getIdAttore().equals(d.getOwnerId()))
+                    .toList();
+            case OPERATORE -> all.stream()
+                    .filter(d -> d.getStato() != StatoDispositivo.REGISTRATO)
+                    .toList();
+            case RICONDIZIONATORE_LOOP_A -> all.stream()
+                    .filter(d -> d.getStato() == StatoDispositivo.INSTRADATO_LOOP_A
+                            || (d.getStato() == StatoDispositivo.COMPLETATO
+                            && d.getIndiceRiparabilita() != null
+                            && d.getIndiceRiparabilita().getPercorso() == PercorsoSmaltimento.LOOP_A_RICONDIZIONAMENTO))
+                    .toList();
+            case RICICLATORE_LOOP_B -> all.stream()
+                    .filter(d -> d.getStato() == StatoDispositivo.INSTRADATO_LOOP_B
+                            || (d.getStato() == StatoDispositivo.COMPLETATO
+                            && d.getIndiceRiparabilita() != null
+                            && d.getIndiceRiparabilita().getPercorso() == PercorsoSmaltimento.LOOP_B_RICICLO_MATERIE_PRIME))
+                    .toList();
+        };
+    }
+
+    public DispositivoAndroid requireDispositivoVisibile(Attore attore, UUID id) {
+        DispositivoAndroid d = requireDispositivo(id);
+        boolean visible = listDispositiviPerAttore(attore).stream()
+                .anyMatch(item -> item.getCodiceUnivoco().equals(id));
+        if (!visible) {
+            throw new SecurityException("Accesso negato: il ruolo " + attore.getRuolo()
+                    + " non può accedere al dispositivo " + id);
+        }
+        return d;
+    }
+
     public List<NotificaSistema> listNotifiche() {
         synchronized (notifiche) {
             return new ArrayList<>(notifiche);
+        }
+    }
+
+    public List<NotificaSistema> listNotifichePerAttore(Attore attore) {
+        if (attore == null) return List.of();
+        synchronized (notifiche) {
+            if (attore.getRuolo() == RuoloAttore.AMMINISTRATORE) {
+                return new ArrayList<>(notifiche);
+            }
+            return notifiche.stream()
+                    .filter(n -> "ALL".equalsIgnoreCase(n.destinatario())
+                            || attore.getUsername().equalsIgnoreCase(n.destinatario())
+                            || attore.getRuolo().name().equalsIgnoreCase(n.destinatario()))
+                    .toList();
         }
     }
 
