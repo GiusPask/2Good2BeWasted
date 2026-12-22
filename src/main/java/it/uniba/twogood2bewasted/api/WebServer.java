@@ -4,11 +4,13 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import it.uniba.twogood2bewasted.model.Attore;
 import it.uniba.twogood2bewasted.model.CertificatoSanitizzazione;
+import it.uniba.twogood2bewasted.model.DigitalProductPassport;
 import it.uniba.twogood2bewasted.model.DispositivoAndroid;
 import it.uniba.twogood2bewasted.model.IndiceRiparabilita;
 import it.uniba.twogood2bewasted.model.enums.Componente;
 import it.uniba.twogood2bewasted.model.enums.RuoloAttore;
 import it.uniba.twogood2bewasted.service.DemoImageFactory;
+import it.uniba.twogood2bewasted.service.EprelRegistry;
 import it.uniba.twogood2bewasted.service.NotificaSistema;
 import it.uniba.twogood2bewasted.service.WorkflowOrchestrator;
 import it.uniba.twogood2bewasted.storage.JsonUtil;
@@ -110,17 +112,17 @@ public class WebServer {
                 return;
             }
             if (path.equals("/api/dpp/presets") && method.equals("GET")) {
-                List<Map<String, Object>> presets = List.of(
-                        Map.of("label", "Samsung Galaxy S24 (Indice UE 4.25)",
-                                "qrPayload", "{\"titolo\":\"Samsung Galaxy S24\",\"marca\":\"Samsung\",\"modello\":\"SM-S921B\",\"annoProduzione\":2024,\"indiceUE\":4.25,\"statoPubblicazione\":\"PUBBLICATO\"}"),
-                        Map.of("label", "Fairphone 5 5G (Indice UE 4.60)",
-                                "qrPayload", "{\"titolo\":\"Fairphone 5 5G\",\"marca\":\"Fairphone\",\"modello\":\"FP5\",\"annoProduzione\":2024,\"indiceUE\":4.60,\"statoPubblicazione\":\"PUBBLICATO\"}"),
-                        Map.of("label", "Motorola Edge 50 (Indice UE 3.30)",
-                                "qrPayload", "{\"titolo\":\"Motorola Edge 50\",\"marca\":\"Motorola\",\"modello\":\"XT2407\",\"annoProduzione\":2024,\"indiceUE\":3.30,\"statoPubblicazione\":\"PUBBLICATO\"}"),
-                        Map.of("label", "OnePlus Nord CE 4 (Indice UE 2.40)",
-                                "qrPayload", "{\"titolo\":\"OnePlus Nord CE 4\",\"marca\":\"OnePlus\",\"modello\":\"CPH2613\",\"annoProduzione\":2024,\"indiceUE\":2.40,\"statoPubblicazione\":\"PUBBLICATO\"}")
-                );
-                sendJson(ex, 200, presets);
+                sendJson(ex, 200, EprelRegistry.listPresets());
+                return;
+            }
+            if (path.equals("/api/dpp/parse-preview") && method.equals("POST")) {
+                Map<String, Object> body = readJson(ex);
+                String qr = str(body, "qrPayload");
+                DigitalProductPassport dpp = DigitalProductPassport.daQrPayload(UUID.randomUUID(), qr);
+                sendJson(ex, 200, Map.of(
+                        "valido", dpp.validaQRcode(),
+                        "dpp", dpp.toMap()
+                ));
                 return;
             }
             if (path.equals("/api/devices") && method.equals("GET")) {

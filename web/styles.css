@@ -180,6 +180,56 @@ input, select, textarea {
 .muted { color: var(--muted); font-size: 13px; }
 hr { border: none; border-top: 1px solid var(--border); margin: 14px 0; }
 
+.dpp-sheet {
+  margin: 12px 0 16px;
+  padding: 16px;
+  border-radius: 10px;
+  background: #0d1828;
+  border: 1px solid #305075;
+}
+.dpp-sheet-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.dpp-sheet-title { font-size: 16px; font-weight: 800; color: #fff; margin: 0; }
+.dpp-sheet-sub { font-size: 11px; color: var(--cyan); margin-top: 2px; }
+.dpp-section-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--green);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  margin: 12px 0 6px;
+}
+.dpp-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 8px; }
+.dpp-table td { padding: 5px 8px; border-bottom: 1px solid rgba(42,64,93,0.65); vertical-align: top; }
+.dpp-table td:first-child { color: var(--muted); width: 58%; }
+.dpp-table td:last-child { font-weight: 600; color: var(--text); }
+.dpp-link { color: var(--cyan); word-break: break-all; }
+
+.modal {
+  position: fixed; inset: 0; z-index: 120;
+  display: flex; align-items: center; justify-content: center; padding: 20px;
+}
+.modal-backdrop { position: absolute; inset: 0; background: rgba(5,10,18,0.78); }
+.modal-content {
+  position: relative; z-index: 1;
+  width: min(860px, 96vw); max-height: 88vh; overflow-y: auto;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 14px; padding: 20px;
+  box-shadow: 0 20px 60px rgba(0,0,0,0.55);
+}
+.modal-header {
+  display: flex; justify-content: space-between; align-items: center;
+  margin-bottom: 12px; border-bottom: 1px solid var(--border); padding-bottom: 10px;
+}
+.modal-header h3 { margin: 0; }
+
 @media (max-width: 900px) {
   .kpi-grid, .two-col, .img-grid { grid-template-columns: 1fr; }
   .topbar { flex-direction: column; align-items: flex-start; gap: 10px; }

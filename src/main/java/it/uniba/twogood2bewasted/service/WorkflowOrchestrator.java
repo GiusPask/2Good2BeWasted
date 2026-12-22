@@ -77,8 +77,8 @@ public class WorkflowOrchestrator {
         Attore ricond = registraAttore("ricondizionatore", "loopA@2good2bewasted.it", "password123", RuoloAttore.RICONDIZIONATORE_LOOP_A);
         Attore ricicl = registraAttore("riciclatore", "loopB@2good2bewasted.it", "password123", RuoloAttore.RICICLATORE_LOOP_B);
 
-        // Demo 1: Fairphone 5 -> Classe A -> Loop A -> COMPLETATO
-        String qr1 = "{\"titolo\":\"Fairphone 5 5G\",\"marca\":\"Fairphone\",\"modello\":\"FP5\",\"annoProduzione\":2024,\"indiceUE\":4.60,\"statoPubblicazione\":\"PUBBLICATO\"}";
+        // Demo 1: Fairphone 5 (EPREL 2601105) -> Classe A -> Loop A -> COMPLETATO
+        String qr1 = "https://eprel.ec.europa.eu/qr/2601105";
         String q1 = "{\"accensione\":\"SI\",\"schermo\":\"INTEGRO\",\"batteria\":\"BUONO\",\"schedaMadre\":\"INTEGRO\",\"sensori\":\"OK\"}";
         DispositivoAndroid d1 = conferisciDispositivo(utente, qr1, q1);
         registraSpedizione(utente, d1.getCodiceUnivoco(), "DHL", "DHL2G2BW001A");
@@ -90,8 +90,8 @@ public class WorkflowOrchestrator {
                 Map.of());
         completaCicloLoop(ricond, d1.getCodiceUnivoco(), true, "Batteria sostituita con ricambio modulare originale. Test QC superati.");
 
-        // Demo 2: Xiaomi Redmi Note 13 -> Scheda Madre critica -> Classe E -> Loop B -> COMPLETATO
-        String qr2 = "{\"titolo\":\"Xiaomi Redmi Note 13\",\"marca\":\"Xiaomi\",\"modello\":\"23129RAA4G\",\"annoProduzione\":2024,\"indiceUE\":3.10,\"statoPubblicazione\":\"PUBBLICATO\"}";
+        // Demo 2: Xiaomi Redmi Note 13 (EPREL 2600530) -> Scheda Madre critica -> Classe E -> Loop B -> COMPLETATO
+        String qr2 = "https://eprel.ec.europa.eu/qr/2600530";
         String q2 = "{\"accensione\":\"NO\",\"schermo\":\"INCRINATO\",\"batteria\":\"USURATA\",\"schedaMadre\":\"DANNEGGIATA\",\"sensori\":\"NON_FUNZIONANTI\"}";
         DispositivoAndroid d2 = conferisciDispositivo(utente, qr2, q2);
         registraSpedizione(utente, d2.getCodiceUnivoco(), "GLS", "GLS2G2BW002B");
@@ -104,8 +104,8 @@ public class WorkflowOrchestrator {
                 Map.of());
         completaCicloLoop(ricicl, d2.getCodiceUnivoco(), true, "Recuperati 0.03g oro, 14g rame e cobalto dalla batteria.");
 
-        // Demo 3: Google Pixel 8 -> SPEDITO (pronto per la demo live Fasi 2-3-4)
-        String qr3 = "{\"titolo\":\"Google Pixel 8\",\"marca\":\"Google\",\"modello\":\"GKWS6\",\"annoProduzione\":2024,\"indiceUE\":4.10,\"statoPubblicazione\":\"PUBBLICATO\"}";
+        // Demo 3: Samsung SM-F976B (EPREL 2600776, Indice UE 2,78, Classe C) -> SPEDITO (pronto per la demo live Fasi 2-3-4)
+        String qr3 = "https://eprel.ec.europa.eu/qr/2600776";
         String q3 = "{\"accensione\":\"SI\",\"schermo\":\"GRAFFIO_LIEVE\",\"batteria\":\"USURATA\",\"schedaMadre\":\"INTEGRO\",\"sensori\":\"OK\"}";
         DispositivoAndroid d3 = conferisciDispositivo(utente, qr3, q3);
         registraSpedizione(utente, d3.getCodiceUnivoco(), "UPS", "1Z999AA10123456784");

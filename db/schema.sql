@@ -22,17 +22,46 @@ CREATE TABLE IF NOT EXISTS attori (
 
 CREATE TABLE IF NOT EXISTS dpp_passports (
     uuid UUID PRIMARY KEY,
+    numero_eprel VARCHAR(32),
+    qr_url_eprel TEXT,
+    data_immissione_mercato_ue VARCHAR(20),
     titolo VARCHAR(200) NOT NULL,
-    marca VARCHAR(80) NOT NULL,
-    modello VARCHAR(120) NOT NULL,
+    marchio VARCHAR(80) NOT NULL,
+    identificativo_modello VARCHAR(120) NOT NULL,
     anno_produzione INTEGER,
+    tipo_dispositivo VARCHAR(40) NOT NULL DEFAULT 'Smartphone',
+    sistema_operativo VARCHAR(40) NOT NULL DEFAULT 'Android',
+    classe_efficienza_energetica CHAR(1),
+    batteria_sostituibile_utente BOOLEAN,
+    durata_batteria_ore INTEGER,
+    durata_batteria_cicli INTEGER,
+    capacita_nominale_batteria_mah INTEGER,
+    custodia_protettiva BOOLEAN,
+    cadute_libere_senza_difetti INTEGER,
+    cadute_libere_stato_esteso INTEGER,
+    classe_affidabilita_caduta CHAR(1),
+    grado_protezione_ip VARCHAR(10),
+    profondita_immersione_m NUMERIC(4,2),
+    resistenza_graffi_mohs INTEGER,
+    caricabatterie_potenza_w INTEGER,
+    caricabatterie_tipo_presa VARCHAR(32),
+    anni_aggiornamenti_os INTEGER,
+    classe_riparabilita_ue CHAR(1),
     indice_ue NUMERIC(4,2) NOT NULL CHECK (indice_ue >= 1.00 AND indice_ue <= 5.00),
+    s_dd NUMERIC(4,2),
+    s_f NUMERIC(4,2),
+    s_t NUMERIC(4,2),
+    s_sp NUMERIC(4,2),
+    s_su NUMERIC(4,2),
+    s_ri NUMERIC(4,2),
+    durata_minima_garanzia_mesi INTEGER,
     stato_pubblicazione VARCHAR(40) NOT NULL DEFAULT 'PUBBLICATO',
     payload_jsonb JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE INDEX IF NOT EXISTS idx_dpp_eprel ON dpp_passports (numero_eprel);
 CREATE INDEX IF NOT EXISTS idx_dpp_payload_gin ON dpp_passports USING GIN (payload_jsonb);
 
 CREATE TABLE IF NOT EXISTS dispositivi (

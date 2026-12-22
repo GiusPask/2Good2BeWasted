@@ -65,16 +65,29 @@
     <!-- TAB: Conferimento Utente (Fase 1) -->
     <section id="tab-conferisci" class="tab-panel">
       <div class="card">
-        <h2>Fase 1 — Scansione QR DPP &amp; Questionario (CU-04..CU-08)</h2>
-        <p class="muted">Seleziona un Digital Product Passport preconfigurato oppure incolla la tupla QR JSON conformemente al Regolamento (UE) 2023/1669.</p>
-        <div class="form-row">
-          <label for="presetDpp">Preset DPP di esempio</label>
-          <select id="presetDpp"></select>
+        <h2>Fase 1 — Scheda DPP UE 2023/1669 (EPREL) &amp; Questionario (CU-04..CU-08)</h2>
+        <p class="muted">Inserisci l'URL QR ufficiale EPREL (es. <code>https://eprel.ec.europa.eu/qr/2600776</code>), scegli un preset oppure incolla il JSON o il testo estratto dal PDF della Scheda informativa del prodotto (Regolamento Delegato UE 2023/1669).</p>
+        <div class="form-grid">
+          <div class="form-row">
+            <label for="presetDpp">Preset EPREL (UE 2023/1669)</label>
+            <select id="presetDpp"></select>
+          </div>
+          <div class="form-row">
+            <label for="eprelUrlInput">URL QR EPREL / Numero registrazione</label>
+            <div style="display:flex;gap:8px">
+              <input id="eprelUrlInput" type="text" placeholder="https://eprel.ec.europa.eu/qr/2600776" style="flex:1" />
+              <button class="btn btn-cyan" type="button" id="btnResolveEprel">Risolvi QR</button>
+            </div>
+          </div>
         </div>
         <div class="form-row">
-          <label for="qrPayload">Payload QR code DPP (JSON o DPP|...)</label>
-          <textarea id="qrPayload" rows="3"></textarea>
+          <label for="qrPayload">Payload QR DPP (URL EPREL, JSON UE 2023/1669 o testo PDF scheda informativa)</label>
+          <textarea id="qrPayload" rows="5"></textarea>
         </div>
+        <div class="actions" style="margin-bottom:14px">
+          <button class="btn btn-secondary" type="button" id="btnPreviewDpp">Anteprima Scheda UE 2023/1669</button>
+        </div>
+        <div id="dppPreviewBox" class="dpp-sheet hidden"></div>
         <div class="form-grid">
           <div class="form-row">
             <label for="qAccensione">Accensione</label>
@@ -236,6 +249,17 @@
       </div>
     </section>
   </main>
+
+  <div id="dppModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" onclick="closeDppModal()"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>Scheda informativa del prodotto — UE 2023/1669</h3>
+        <button class="btn btn-sm btn-secondary" onclick="closeDppModal()">Chiudi</button>
+      </div>
+      <div id="dppModalBody"></div>
+    </div>
+  </div>
 
   <script src="app.js"></script>
 </body>

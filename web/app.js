@@ -70,11 +70,113 @@ function renderRoleSelect() {
   adminSel.innerHTML = state.users.map(u => `<option value="${esc(u.username)}">${esc(u.username)} — ${esc(u.ruolo)}</option>`).join("");
 }
 
+function fmtBool(v) {
+  return v ? "Sì" : "No";
+}
+
+function fmtNumIt(v, dec = 2) {
+  if (v === null || v === undefined) return "n/a";
+  return Number(v).toFixed(dec).replace(".", ",");
+}
+
+function renderDppSheetHtml(dpp) {
+  if (!dpp) return `<div class="muted">Scheda DPP non disponibile.</div>`;
+  const calc = dpp.indiceUECalcolato !== null && dpp.indiceUECalcolato !== undefined
+    ? ` (verifica formula UE: ${fmtNumIt(dpp.indiceUECalcolato)})`
+    : "";
+  return `
+    <div class="dpp-sheet-head">
+      <div>
+        <h4 class="dpp-sheet-title">${esc(dpp.marchio || dpp.marca)} — ${esc(dpp.identificativoModello || dpp.modello)}</h4>
+        <div class="dpp-sheet-sub">REGOLAMENTO DELEGATO (UE) 2023/1669 · EPREL: ${esc(dpp.numeroRegistrazioneEPREL || "n/d")}</div>
+        ${dpp.dataImmissioneMercatoUE ? `<div class="muted">Immesso sul mercato UE dal ${esc(dpp.dataImmissioneMercatoUE)}</div>` : ""}
+      </div>
+      <div style="text-align:right">
+        <span class="badge badge-green">Energ. ${esc(dpp.classeEfficienzaEnergetica || "—")}</span>
+        <span class="badge badge-cyan">Rip. UE ${esc(dpp.classeRiparabilitaUE || "—")} (${fmtNumIt(dpp.indiceUE)})</span>
+        ${dpp.qrUrlEPREL ? `<div class="mono" style="margin-top:4px">${esc(dpp.qrUrlEPREL)}</div>` : ""}
+      </div>
+    </div>
+
+    <div class="dpp-section-title">3. Parametri generali del prodotto (punti 4–18)</div>
+    <table class="dpp-table">
+      <tr><td>4. Tipo di dispositivo</td><td>${esc(dpp.tipoDispositivo || "Smartphone")}</td></tr>
+      <tr><td>5. Sistema operativo</td><td>${esc(dpp.sistemaOperativo || "Android")}</td></tr>
+      <tr><td>6. Classe di efficienza energetica</td><td>${esc(dpp.classeEfficienzaEnergetica || "n/a")}</td></tr>
+      <tr><td>7. Batteria sostituibile da parte dell'utente</td><td>${fmtBool(dpp.batteriaSostituibileUtente)}</td></tr>
+      <tr><td>8. Durata della batteria per ciclo (END_device [h])</td><td>${dpp.durataBatteriaPerCicloOre ?? "n/a"}</td></tr>
+      <tr><td>9. Durata della batteria in cicli</td><td>${dpp.durataBatteriaCicli ?? "n/a"}</td></tr>
+      <tr><td>10. Capacità nominale della batteria (C_rated [mAh])</td><td>${dpp.capacitaNominaleBatteriaMah ?? "n/a"}</td></tr>
+      <tr><td>11. Commercializzato con custodia protettiva</td><td>${fmtBool(dpp.commercializzatoConCustodiaProtettiva)}</td></tr>
+      <tr><td>12. Prova caduta libera ripetuta [n]</td><td>${dpp.caduteLibereSenzaDifetti ?? "n/a"}</td></tr>
+      <tr><td>13. Prova caduta libera in stato completamente esteso [n]</td><td>${dpp.caduteLibereStatoEsteso ?? "n/a"}</td></tr>
+      <tr><td>14. Classe di affidabilità caduta libera</td><td>${esc(dpp.classeAffidabilitaCadutaLibera || "n/a")}</td></tr>
+      <tr><td>15. Grado di protezione da agenti esterni</td><td>${esc(dpp.gradoProtezioneIP || "n/a")}</td></tr>
+      <tr><td>16. Profondità di immersione in acqua [m]</td><td>${fmtNumIt(dpp.profonditaImmersioneAcquaMetri)}</td></tr>
+      <tr><td>17. Resistenza ai graffi dello schermo (Mohs)</td><td>${dpp.resistenzaGraffiMohs ?? "n/a"}</td></tr>
+      <tr><td>18. Caricabatterie (Potenza [W] / Presa)</td><td>${dpp.caricabatteriePotenzaRichiestaW ?? "n/a"} W · ${esc(dpp.caricabatterieTipoPresa || "USB-C")}</td></tr>
+    </table>
+
+    <div class="dpp-section-title">Informazioni sulla riparabilità (punti 19–24)</div>
+    <table class="dpp-table">
+      <tr><td>19. Disponibilità minima aggiornamenti OS e sicurezza [anni]</td><td>${dpp.anniAggiornamentiOSGarantiti ?? "n/a"}</td></tr>
+      <tr><td>20. Classe di riparabilità</td><td><strong>${esc(dpp.classeRiparabilitaUE || "n/a")}</strong></td></tr>
+      <tr><td>21. Indice di riparabilità</td><td><strong>${fmtNumIt(dpp.indiceUE)}</strong><span class="muted">${esc(calc)}</span></td></tr>
+      <tr><td>21a. Profondità di smontaggio (S_DD)</td><td>${fmtNumIt(dpp.punteggioProfonditaSmontaggio)}</td></tr>
+      <tr><td>21b. Tipo di elementi di fissaggio (S_F)</td><td>${fmtNumIt(dpp.punteggioElementiFissaggio)}</td></tr>
+      <tr><td>21c. Tipo di attrezzi (S_T)</td><td>${fmtNumIt(dpp.punteggioTipoAttrezzi)}</td></tr>
+      <tr><td>21d. Pezzi di ricambio (S_SP)</td><td>${fmtNumIt(dpp.punteggioPezziRicambio)}</td></tr>
+      <tr><td>21e. Durata aggiornamenti software (S_SU)</td><td>${fmtNumIt(dpp.punteggioAggiornamentiSoftware)}</td></tr>
+      <tr><td>21f. Informazioni sulla riparazione (S_RI)</td><td>${fmtNumIt(dpp.punteggioInfoRiparazione)}</td></tr>
+      <tr><td>22. Disponibilità pezzi di ricambio</td><td>${dpp.linkDisponibilitaPezziRicambio ? `<span class="dpp-link">${esc(dpp.linkDisponibilitaPezziRicambio)}</span>` : "n/a"}</td></tr>
+      <tr><td>23. Istruzioni per le riparazioni</td><td>${dpp.linkIstruzioniRiparazione ? `<span class="dpp-link">${esc(dpp.linkIstruzioniRiparazione)}</span>` : "n/a"}</td></tr>
+      <tr><td>24. Prezzi indicativi ante imposte</td><td>${dpp.linkPrezziIndicativi ? `<span class="dpp-link">${esc(dpp.linkPrezziIndicativi)}</span>` : "n/a"}</td></tr>
+    </table>
+
+    <div class="dpp-section-title">Informazioni supplementari &amp; Fornitore (punto 25)</div>
+    <table class="dpp-table">
+      <tr><td>25. Durata minima garanzia fornitore [mesi]</td><td>${dpp.durataMinimaGaranziaMesi ?? "n/a"}</td></tr>
+      <tr><td>Fornitore</td><td>${esc(dpp.fornitoreNome || "n/a")}</td></tr>
+      <tr><td>Assistenza (Nome / E-mail / Tel.)</td><td>${esc(dpp.assistenzaNome || "n/a")} · ${esc(dpp.assistenzaEmail || "n/a")} · ${esc(dpp.assistenzaTelefono || "n/a")}</td></tr>
+      <tr><td>Indirizzo assistenza</td><td>${esc(dpp.assistenzaIndirizzo || "n/a")}</td></tr>
+    </table>
+  `;
+}
+
+function openDppModal(deviceId) {
+  const dev = state.devices.find(d => d.codiceUnivoco === deviceId);
+  if (!dev || !dev.dpp) return;
+  $("dppModalBody").innerHTML = renderDppSheetHtml(dev.dpp);
+  $("dppModal").classList.remove("hidden");
+}
+
+function closeDppModal() {
+  $("dppModal").classList.add("hidden");
+}
+
+async function previewDpp(payloadText) {
+  try {
+    const res = await api("/api/dpp/parse-preview", {
+      method: "POST",
+      body: JSON.stringify({ qrPayload: payloadText }),
+    });
+    const box = $("dppPreviewBox");
+    box.classList.remove("hidden");
+    box.innerHTML = renderDppSheetHtml(res.dpp);
+    showToast(`Scheda UE 2023/1669 validata (EPREL ${res.dpp.numeroRegistrazioneEPREL || "JSON"})`);
+  } catch (e) {
+    showToast(e.message, true);
+  }
+}
+
 function renderPresets() {
   const sel = $("presetDpp");
   if (sel.options.length === 0) {
     sel.innerHTML = state.presets.map((p, i) => `<option value="${i}">${esc(p.label)}</option>`).join("");
-    if (state.presets[0]) $("qrPayload").value = state.presets[0].qrPayload;
+    if (state.presets[0]) {
+      $("qrPayload").value = state.presets[0].qrPayload;
+      $("eprelUrlInput").value = state.presets[0].qrUrlEPREL || "";
+    }
   }
 }
 
@@ -109,12 +211,12 @@ function renderDevices(devices) {
         </div>
         <div class="meta-grid">
           <div class="meta-box">
-            <span class="meta-k">Indice UE (DPP)</span>
-            <span class="meta-v">${dpp ? Number(dpp.indiceUE).toFixed(2) : "—"}</span>
+            <span class="meta-k">DPP UE 2023/1669</span>
+            <span class="meta-v">${dpp ? `EPREL ${esc(dpp.numeroRegistrazioneEPREL || "n/d")} · Cl. ${esc(dpp.classeRiparabilitaUE || "—")} (${fmtNumIt(dpp.indiceUE)})` : "—"}</span>
           </div>
           <div class="meta-box">
             <span class="meta-k">Indice Riparabilità R</span>
-            <span class="meta-v">${idx ? `${Number(idx.valoreR).toFixed(2)} (${esc(idx.classeAssegnata)})` : "In attesa CV"}</span>
+            <span class="meta-v">${idx ? `${fmtNumIt(idx.valoreR)} (${esc(idx.classeAssegnata)})` : "In attesa CV"}</span>
           </div>
           <div class="meta-box">
             <span class="meta-k">Percorso</span>
@@ -127,6 +229,7 @@ function renderDevices(devices) {
         </div>
         ${d.noteEsito ? `<div class="muted">${esc(d.noteEsito)}</div>` : ""}
         <div class="actions">
+          ${dpp ? `<button class="btn btn-sm btn-secondary" onclick="openDppModal('${d.codiceUnivoco}')">Scheda UE 2023/1669</button>` : ""}
           ${canVerify ? `<button class="btn btn-sm btn-primary" onclick="verifyCert('${d.codiceUnivoco}')">Verifica Integrità (CU-20)</button>` : ""}
           ${canVerify ? `<button class="btn btn-sm btn-danger" onclick="tamperCert('${d.codiceUnivoco}')">Simula Tamper 1-bit</button>` : ""}
           ${canCompleteA ? `<button class="btn btn-sm btn-cyan" onclick="completeLoop('${d.codiceUnivoco}', 'ricondizionatore')">Completa Loop A</button>` : ""}
@@ -238,14 +341,15 @@ async function loadExplorers() {
 
   $("postgresExplorer").innerHTML = `
     <table class="table">
-      <thead><tr><th>UUID</th><th>Titolo</th><th>Marca / Modello</th><th>Indice UE</th><th>Stato</th></tr></thead>
+      <thead><tr><th>EPREL</th><th>Marchio / Modello</th><th>OS</th><th>Energ.</th><th>Rip. UE</th><th>Indice UE (S_DD / S_F / S_T / S_SP / S_SU / S_RI)</th></tr></thead>
       <tbody>${pg.map(r => `
         <tr>
-          <td class="mono">${esc(r.uuid.slice(0, 13))}…</td>
-          <td>${esc(r.titolo)}</td>
-          <td>${esc(r.marca)} ${esc(r.modello)}</td>
-          <td><strong>${Number(r.indiceUE).toFixed(2)}</strong></td>
-          <td>${esc(r.statoPubblicazione)}</td>
+          <td class="mono">${esc(r.numeroRegistrazioneEPREL || "—")}</td>
+          <td><strong>${esc(r.marchio || r.marca)}</strong> ${esc(r.identificativoModello || r.modello)}</td>
+          <td>${esc(r.sistemaOperativo || "Android")}</td>
+          <td><span class="badge badge-green">${esc(r.classeEfficienzaEnergetica || "—")}</span></td>
+          <td><span class="badge badge-cyan">${esc(r.classeRiparabilitaUE || "—")}</span></td>
+          <td class="mono"><strong>${fmtNumIt(r.indiceUE)}</strong> (${fmtNumIt(r.punteggioProfonditaSmontaggio)} / ${fmtNumIt(r.punteggioElementiFissaggio)} / ${fmtNumIt(r.punteggioTipoAttrezzi)} / ${fmtNumIt(r.punteggioPezziRicambio)} / ${fmtNumIt(r.punteggioAggiornamentiSoftware)} / ${fmtNumIt(r.punteggioInfoRiparazione)})</td>
         </tr>`).join("")}
       </tbody>
     </table>
@@ -297,8 +401,21 @@ $("roleSelect").addEventListener("change", (e) => {
 
 $("presetDpp").addEventListener("change", (e) => {
   const p = state.presets[Number(e.target.value)];
-  if (p) $("qrPayload").value = p.qrPayload;
+  if (p) {
+    $("qrPayload").value = p.qrPayload;
+    $("eprelUrlInput").value = p.qrUrlEPREL || "";
+    previewDpp(p.qrPayload);
+  }
 });
+
+$("btnResolveEprel").addEventListener("click", () => {
+  const url = $("eprelUrlInput").value.trim();
+  if (!url) return showToast("Inserisci un URL QR o numero EPREL.", true);
+  $("qrPayload").value = url;
+  previewDpp(url);
+});
+
+$("btnPreviewDpp").addEventListener("click", () => previewDpp($("qrPayload").value));
 
 $("opDeviceId").addEventListener("change", updateOpStatus);
 $("btnRefresh").addEventListener("click", loadAll);

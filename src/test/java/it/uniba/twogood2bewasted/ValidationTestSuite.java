@@ -127,16 +127,65 @@ public class ValidationTestSuite {
     // ==================== TEST UNITARI (UT-01..UT-12) ====================
 
     private static void runUnitTests() {
-        runTest("UT-01", "UNIT", "Parsing e validazione QR DPP (JSON e pipe-delimited)", "RF-02, CU-04", () -> {
-            String json = "{\"titolo\":\"Samsung S24\",\"marca\":\"Samsung\",\"modello\":\"SM-S921B\",\"annoProduzione\":2024,\"indiceUE\":4.25,\"statoPubblicazione\":\"PUBBLICATO\"}";
+        runTest("UT-01", "UNIT", "Parsing e validazione QR DPP (URL EPREL, JSON UE 2023/1669, testo PDF, pipe)", "RF-02, CU-04", () -> {
+            String json = "{\"titolo\":\"Samsung S24\",\"marchio\":\"Samsung\",\"identificativoModello\":\"SM-S921B\",\"annoProduzione\":2025,\"indiceUE\":3.75,\"statoPubblicazione\":\"PUBBLICATO\"}";
             DigitalProductPassport d1 = DigitalProductPassport.daQrPayload(UUID.randomUUID(), json);
-            assertTrue(d1.validaQRcode() && Math.abs(d1.estraiIndice() - 4.25f) < 0.001f, "JSON DPP valido non riconosciuto");
-            DigitalProductPassport d2 = DigitalProductPassport.daQrPayload(UUID.randomUUID(), "DPP|Pixel 8|Google|GKWS6|2024|4.10|PUBBLICATO");
+            assertTrue(d1.validaQRcode() && Math.abs(d1.estraiIndice() - 3.75f) < 0.001f, "JSON DPP valido non riconosciuto");
+            DigitalProductPassport d2 = DigitalProductPassport.daQrPayload(UUID.randomUUID(), "DPP|Pixel 8|Google|GKWS6|2025|4.10|PUBBLICATO");
             assertTrue(d2.validaQRcode() && Math.abs(d2.estraiIndice() - 4.10f) < 0.001f, "Pipe DPP valido non riconosciuto");
+            DigitalProductPassport d3 = DigitalProductPassport.daQrPayload(UUID.randomUUID(), "https://eprel.ec.europa.eu/qr/2600776");
+            assertTrue(d3.validaQRcode() && "2600776".equals(d3.getNumeroRegistrazioneEPREL()) && Math.abs(d3.estraiIndice() - 2.78f) < 0.001f, "URL EPREL 2600776 non risolto");
+            String pdfText = """
+                    1. Marchio
+                    Samsung
+                    2. Identificativo del modello
+                    SM-F976B
+                    4. Tipo di dispositivo Smartphone
+                    5. Sistema operativo Android
+                    6. Classe di efficienza energetica A
+                    7. Batteria sostituibile da parte dell'utente Sì
+                    8. Durata della batteria per ciclo (ENDdevice[h]) 51
+                    9. Durata della batteria in cicli – impostazioni predefinite [cicli]
+                    1 200
+                    10. Capacità nominale della batteria (Crated[mAh])
+                    4 854
+                    11. Commercializzato con custodia protettiva No
+                    15. Grado di protezione da agenti esterni IP48
+                    16. Profondità di immersione in acqua specificata, in caso di IPx8 [m]
+                    1,50
+                    17. Resistenza ai graffi dello schermo sulla scala di Mohs
+                    1
+                    18. Potenza di uscita richiesta [W] 10
+                    Tipo di presa (all'estremità del dispositivo)
+                    USB-C
+                    19. Disponibilità minima garantita (anni)
+                    5
+                    20. Classe di riparabilità (in base all'indice riportato di seguito)
+                    C
+                    21. Indice di riparabilità 2,78
+                    21a. Punteggio relativo alla profondità di smontaggio (SDD) punteggio
+                    1,63
+                    21b. Punteggio relativo al tipo di elementi di fissaggio (SF)
+                    3,00
+                    21c. Punteggio relativo al tipo di attrezzi (ST) 2,86
+                    21d. Punteggio relativo ai pezzi di ricambio (SSP)
+                    4
+                    21e. Punteggio relativo alla durata degli aggiornamenti software (SSU)
+                    1
+                    21f. Punteggio relativo alle informazioni sulla riparazione (SRI)
+                    5
+                    25. Durata minima della garanzia offerta dal fornitore [mesi]
+                    24
+                    Numero di registrazione EPREL: 2600776
+                    Modello immesso sul mercato dell'Unione da 22/07/2026.
+                    https://eprel.ec.europa.eu/qr/2600776
+                    """;
+            DigitalProductPassport d4 = DigitalProductPassport.daQrPayload(UUID.randomUUID(), pdfText);
+            assertTrue(d4.validaQRcode() && "SM-F976B".equals(d4.getIdentificativoModello()) && d4.getDurataBatteriaCicli() == 1200 && d4.getCapacitaNominaleBatteriaMah() == 4854, "Parser PDF EPREL fallito");
             assertThrows(IllegalArgumentException.class, () -> DigitalProductPassport.daQrPayload(UUID.randomUUID(), "QR_NON_VALIDO"), "Doveva rifiutare QR invalido");
             assertThrows(IllegalArgumentException.class, () -> DigitalProductPassport.daQrPayload(UUID.randomUUID(),
                     "{\"titolo\":\"Err\",\"indiceUE\":6.5}"), "Doveva rifiutare indiceUE > 5.0");
-            return "Formati JSON/pipe validati e QR invalidi/fuori range rifiutati";
+            return "Formati URL EPREL, JSON UE 2023/1669, testo PDF IT e pipe validati; invalidi rifiutati";
         });
 
         runTest("UT-02", "UNIT", "Validazione questionario utente (completo vs incompleto)", "RF-20, CU-06", () -> {
@@ -269,6 +318,49 @@ public class ValidationTestSuite {
             assertTrue(crypto.verificaPassword("PasswordSicura!2026", h1), "Password corretta rifiutata");
             assertTrue(!crypto.verificaPassword("Errata", h1), "Password errata accettata");
             return "PBKDF2 salato verificato con successo";
+        });
+
+        runTest("UT-13", "UNIT", "Verifica completa 25 campi Samsung SM-F976B (EPREL 2600776) e formula UE", "RF-02, RF-03, RNF-07", () -> {
+            DigitalProductPassport d = DigitalProductPassport.daQrPayload(UUID.randomUUID(), "https://eprel.ec.europa.eu/qr/2600776");
+            assertTrue("Samsung".equals(d.getMarchio()), "Marchio");
+            assertTrue("SM-F976B".equals(d.getIdentificativoModello()), "Modello");
+            assertTrue("A".equals(d.getClasseEfficienzaEnergetica()), "Classe energetica A");
+            assertTrue(d.isBatteriaSostituibileUtente(), "Batteria sostituibile Sì");
+            assertTrue(d.getDurataBatteriaPerCicloOre() == 51 && d.getDurataBatteriaCicli() == 1200 && d.getCapacitaNominaleBatteriaMah() == 4854, "Dati batteria");
+            assertTrue(!d.isCommercializzatoConCustodiaProtettiva(), "Custodia protettiva No");
+            assertTrue(d.getCaduteLibereSenzaDifetti() == 210 && d.getCaduteLibereStatoEsteso() == 45 && "A".equals(d.getClasseAffidabilitaCadutaLibera()), "Dati caduta libera");
+            assertTrue("IP48".equals(d.getGradoProtezioneIP()) && Math.abs(d.getProfonditaImmersioneAcquaMetri() - 1.50) < 0.001, "IP48 / 1.50m");
+            assertTrue(d.getResistenzaGraffiMohs() == 1 && d.getCaricabatteriePotenzaRichiestaW() == 10 && "USB-C".equals(d.getCaricabatterieTipoPresa()), "Mohs / Caricatore");
+            assertTrue(d.getAnniAggiornamentiOSGarantiti() == 5 && "C".equals(d.getClasseRiparabilitaUE()) && d.getDurataMinimaGaranziaMesi() == 24, "OS / Classe C / Garanzia");
+            Double calc = d.calcolaIndiceUedaSottoPunteggi();
+            assertTrue(calc != null && Math.abs(calc - 2.79) < 0.01 && Math.abs(d.getIndiceUE() - calc) <= 0.05, "Formula ponderata UE 2023/1669");
+            assertTrue("eprel@samsung.com".equals(d.getAssistenzaEmail()) && "22/07/2026".equals(d.getDataImmissioneMercatoUE()), "Fornitore e data UE");
+            return String.format("Tutti i 25 campi SM-F976B verificati | Indice UE dichiarato=%.2f, calcolato=%.2f (Classe C)", d.getIndiceUE(), calc);
+        });
+
+        runTest("UT-14", "UNIT", "Rifiuto dispositivi non Android o con sotto-punteggi UE incoerenti", "RF-02, RNF-07", () -> {
+            String nonAndroid = "{\"marchio\":\"Apple\",\"identificativoModello\":\"iPhone 16\",\"tipoDispositivo\":\"Smartphone\",\"sistemaOperativo\":\"iOS\",\"indiceUE\":3.20}";
+            assertThrows(IllegalArgumentException.class, () -> DigitalProductPassport.daQrPayload(UUID.randomUUID(), nonAndroid), "Doveva rifiutare iOS");
+            String incoerente = "{\"marchio\":\"Test\",\"identificativoModello\":\"X1\",\"tipoDispositivo\":\"Smartphone\",\"sistemaOperativo\":\"Android\",\"indiceUE\":4.80,\"punteggioProfonditaSmontaggio\":1.50,\"punteggioElementiFissaggio\":1.50,\"punteggioTipoAttrezzi\":1.50,\"punteggioPezziRicambio\":1.50,\"punteggioAggiornamentiSoftware\":1.50,\"punteggioInfoRiparazione\":1.50}";
+            assertThrows(IllegalArgumentException.class, () -> DigitalProductPassport.daQrPayload(UUID.randomUUID(), incoerente), "Doveva rifiutare sotto-punteggi incoerenti");
+            return "Dispositivi non Android e indici UE contraffatti/incoerenti respinti";
+        });
+
+        runTest("UT-15", "UNIT", "Persistenza e ricarica JSONB dei 25 campi EPREL su RepositoryPostgreSQL", "RF-03, RF-04", () -> {
+            Path dir = Files.createTempDirectory("tg2bw_eprel_pg_");
+            try {
+                DigitalProductPassport orig = DigitalProductPassport.daQrPayload(UUID.randomUUID(), "https://eprel.ec.europa.eu/qr/2600776");
+                RepositoryPostgreSQL pg1 = new RepositoryPostgreSQL(dir);
+                assertTrue(pg1.salvaDPP(orig), "Salvataggio EPREL fallito");
+                RepositoryPostgreSQL pg2 = new RepositoryPostgreSQL(dir);
+                DigitalProductPassport reloaded = pg2.recuperaDPP(orig.getUuid());
+                assertTrue(reloaded != null && "2600776".equals(reloaded.getNumeroRegistrazioneEPREL()), "EPREL non ricaricato");
+                assertTrue(Math.abs(reloaded.getPunteggioProfonditaSmontaggio() - 1.63) < 0.001 && Math.abs(reloaded.getPunteggioInfoRiparazione() - 5.00) < 0.001, "Sotto-punteggi persi");
+                assertTrue(reloaded.getDurataBatteriaCicli() == 1200 && reloaded.getCaduteLibereStatoEsteso() == 45, "Campi estesi persi");
+                return "Round-trip JSONB PostgreSQL di tutti i 25 campi EPREL verificato";
+            } finally {
+                deleteRecursively(dir);
+            }
         });
     }
 
