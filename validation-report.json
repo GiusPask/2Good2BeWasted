@@ -1,0 +1,239 @@
+{
+  "project": "2Good2BeWasted - Gruppo 64",
+  "timestamp": 1797930003334,
+  "totalTests": 24,
+  "passed": 24,
+  "failed": 0,
+  "passRatePercent": 100.0,
+  "metrics": {
+    "rnf01_avgLatencyMs": 6.79,
+    "rnf01_p99LatencyMs": 12,
+    "rnf01_maxLatencyMs": 12,
+    "rnf01_throughputTps": 137.17,
+    "rnf03_tp": 15,
+    "rnf03_fp": 0,
+    "rnf03_tn": 15,
+    "rnf03_fn": 0,
+    "rnf03_fprPercent": 0.0,
+    "rnf03_precisionPercent": 100.0,
+    "rnf03_recallPercent": 100.0
+  },
+  "results": [
+    {
+      "id": "UT-01",
+      "category": "UNIT",
+      "description": "Parsing e validazione QR DPP (JSON e pipe-delimited)",
+      "requirements": "RF-02, CU-04",
+      "passed": true,
+      "details": "Formati JSON/pipe validati e QR invalidi/fuori range rifiutati",
+      "durationMs": 13
+    },
+    {
+      "id": "UT-02",
+      "category": "UNIT",
+      "description": "Validazione questionario utente (completo vs incompleto)",
+      "requirements": "RF-20, CU-06",
+      "passed": true,
+      "details": "Rilevati correttamente campi mancanti (3) e difetti dichiarati (2)",
+      "durationMs": 5
+    },
+    {
+      "id": "UT-03",
+      "category": "UNIT",
+      "description": "Validazione spedizione e codice tracking corriere",
+      "requirements": "RF-22, CU-08",
+      "passed": true,
+      "details": "Validazione vettori e regex tracking verificata",
+      "durationMs": 5
+    },
+    {
+      "id": "UT-04",
+      "category": "UNIT",
+      "description": "Formula IndiceRiparabilita su caso pesato standard",
+      "requirements": "RF-05, RNF-07",
+      "passed": true,
+      "details": "danno=0.30, salute=0.70, R=3.45 -> CLASSE_B -> LOOP_A",
+      "durationMs": 8
+    },
+    {
+      "id": "UT-05",
+      "category": "UNIT",
+      "description": "Confini di classe riparabilità (A/B/C/D/E) e Loop A/B",
+      "requirements": "RF-06, RF-09",
+      "passed": true,
+      "details": "Tutti i 10 valori di confine e il routing A/B verificati",
+      "durationMs": 0
+    },
+    {
+      "id": "UT-06",
+      "category": "UNIT",
+      "description": "Regola critica Scheda Madre (gravità >= 0.80 => R = 1.00)",
+      "requirements": "RF-05, RF-09",
+      "passed": true,
+      "details": "Con SCHEDA_MADRE=0.80 e indiceUE=5.00 -> R=1.00, CLASSE_E, LOOP_B",
+      "durationMs": 0
+    },
+    {
+      "id": "UT-07",
+      "category": "UNIT",
+      "description": "Rifiuto associazione errata componenti-immagini (CU-14 2a)",
+      "requirements": "CU-14",
+      "passed": true,
+      "details": "Rilevati correttamente sia ordine invertito che lista incompleta",
+      "durationMs": 7
+    },
+    {
+      "id": "UT-08",
+      "category": "UNIT",
+      "description": "SHA-256 e confronto byte-by-byte sensibile a 1 singolo bit",
+      "requirements": "RF-15, RF-19, CU-20",
+      "passed": true,
+      "details": "Hash originali identici OK; 1-bit flip rilevato",
+      "durationMs": 1
+    },
+    {
+      "id": "UT-09",
+      "category": "UNIT",
+      "description": "Firme Ed25519 valide vs forgiate",
+      "requirements": "RNF-04",
+      "passed": true,
+      "details": "Verifica crittografica Ed25519 conforme",
+      "durationMs": 52
+    },
+    {
+      "id": "UT-10",
+      "category": "UNIT",
+      "description": "Derivazione deterministica PDA Solana (Base58)",
+      "requirements": "RNF-06",
+      "passed": true,
+      "details": "PDA deterministico: 6SQzX5KxpsRiqQ...",
+      "durationMs": 0
+    },
+    {
+      "id": "UT-11",
+      "category": "UNIT",
+      "description": "Matrice permessi RBAC per tutti i 5 ruoli",
+      "requirements": "RF-01, CU-03",
+      "passed": true,
+      "details": "RBAC isolato correttamente per tutti e 5 i ruoli",
+      "durationMs": 3
+    },
+    {
+      "id": "UT-12",
+      "category": "UNIT",
+      "description": "Hashing password PBKDF2-HMAC-SHA256 con salt univoco",
+      "requirements": "RF-01",
+      "passed": true,
+      "details": "PBKDF2 salato verificato con successo",
+      "durationMs": 72
+    },
+    {
+      "id": "E2E-01",
+      "category": "E2E",
+      "description": "Ciclo completo Loop A (Ricondizionamento) CU-01 -> CU-20",
+      "requirements": "RF-01..RF-22",
+      "passed": true,
+      "details": "R=4.18, CLASSE_B, stato=COMPLETATO, integrità=100%",
+      "durationMs": 442
+    },
+    {
+      "id": "E2E-02",
+      "category": "E2E",
+      "description": "Ciclo completo Loop B (Scheda Madre critica -> Classe E -> Riciclo)",
+      "requirements": "RF-05..RF-19",
+      "passed": true,
+      "details": "R=1.00 (regola critica), CLASSE_E, LOOP_B, stato=COMPLETATO",
+      "durationMs": 164
+    },
+    {
+      "id": "E2E-03",
+      "category": "E2E",
+      "description": "Tamper Detection: alterazione 1 bit certificato IPFS (CU-20 4a)",
+      "requirements": "RF-19, CU-20",
+      "passed": true,
+      "details": "Manomissione 1-bit rilevata correttamente: badge=DOCUMENTO ALTERATO — Verifica Fallita!",
+      "durationMs": 30
+    },
+    {
+      "id": "E2E-04",
+      "category": "E2E",
+      "description": "Scenari alternativi: guasto HW, dati residui, HITL, cambio ruolo, esito negativo",
+      "requirements": "CU-03, CU-09, CU-10, CU-17",
+      "passed": true,
+      "details": "Tutti i 5 scenari alternativi verificati con successo",
+      "durationMs": 147
+    },
+    {
+      "id": "E2E-05",
+      "category": "E2E",
+      "description": "Persistenza e ricarica su disco (PostgreSQL, IPFS, Solana)",
+      "requirements": "RF-03, RF-08, RF-12",
+      "passed": true,
+      "details": "PostgreSQL JSONB, IPFS e Solana Ledger ricaricati con integrità 100%",
+      "durationMs": 38
+    },
+    {
+      "id": "RNF-01",
+      "category": "RNF",
+      "description": "Prestazioni Solana: 100 transazioni firmate con latenza < 2000 ms",
+      "requirements": "RNF-01",
+      "passed": true,
+      "details": "100 tx: media=6,79 ms, p99=12 ms, max=12 ms, throughput=137,2 tx/s (< 2000 ms)",
+      "durationMs": 748
+    },
+    {
+      "id": "RNF-02",
+      "category": "RNF",
+      "description": "Efficienza Data Wiping (<= 30 min OK; > 30 min genera alert admin)",
+      "requirements": "RNF-02, CU-09 3a",
+      "passed": true,
+      "details": "28 min conforme; 42 min segnalato automaticamente ad AMMINISTRATORE",
+      "durationMs": 45
+    },
+    {
+      "id": "RNF-03",
+      "category": "RNF",
+      "description": "Efficienza CV YOLOv8: tasso falsi positivi <= 10% su 30 immagini",
+      "requirements": "RNF-03, RF-07",
+      "passed": true,
+      "details": "TP=15 FP=0 TN=15 FN=0 | FPR=0,0% (<=10%), Precision=100,0%, Recall=100,0%",
+      "durationMs": 354
+    },
+    {
+      "id": "RNF-04",
+      "category": "RNF",
+      "description": "Rifiuto transazioni Solana prive di firma o firmate con chiave errata",
+      "requirements": "RNF-04",
+      "passed": true,
+      "details": "100% delle transazioni non firmate o forgiate respinte",
+      "durationMs": 8
+    },
+    {
+      "id": "RNF-05",
+      "category": "RNF",
+      "description": "Audit GDPR Art. 17: zero PII in chiaro su IPFS e Solana",
+      "requirements": "RNF-05",
+      "passed": true,
+      "details": "Audit completato: 0 occorrenze di email, username o password su Solana e IPFS",
+      "durationMs": 41
+    },
+    {
+      "id": "RNF-06",
+      "category": "RNF",
+      "description": "Determinismo Smart Contract e ispezionabilità pubblica del ledger",
+      "requirements": "RNF-06",
+      "passed": true,
+      "details": "Ledger e stato PDA pubblicamente ispezionabili e deterministici",
+      "durationMs": 6
+    },
+    {
+      "id": "RNF-07",
+      "category": "RNF",
+      "description": "Conformità ESPR (UE 2023/1669): range [1,5] e monotonicità",
+      "requirements": "RNF-07",
+      "passed": true,
+      "details": "Indice R sempre in [1.00, 5.00] e strettamente non crescente rispetto al danno",
+      "durationMs": 1
+    }
+  ]
+}

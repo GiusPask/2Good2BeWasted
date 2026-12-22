@@ -1,0 +1,12 @@
+build/
+data/
+*.class
+target/
+__pycache__/
+*.pyc
+.venv/
+.vscode/
+.idea/
+*.log
+.DS_Store
+Thumbs.db

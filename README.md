@@ -1,0 +1,57 @@
+# 2Good2BeWasted — Gruppo 64
+
+**Autori:** Giuseppe Pascoschi, Marco Procacci  
+**Corso:** Ingegneria del Software
+
+Sistema software per il tracciamento del fine vita dei dispositivi Android (RAEE) conforme al Regolamento **(UE) 2023/1669 (ESPR)**, norma **EN 45554:2020**, **GDPR Art. 17 (Diritto all'oblio)** e standard **NIST SP 800-88**, basato su architettura ibrida **off-chain (PostgreSQL JSONB + IPFS)** e **on-chain (Solana + Anchor PDA)**.
+
+## Struttura del Repository
+
+```text
+2Good2BeWasted/
+├── src/main/java/it/uniba/twogood2bewasted/
+│   ├── model/         # Classi e 5 enum 1:1 con 64_Diagrammi-UML
+│   ├── crypto/        # SHA-256 byte-by-byte, Base58, Ed25519, derivazione PDA, PBKDF2
+│   ├── storage/       # RepositoryPostgreSQL (JSONB), RepositoryIPFS (CIDv0), JsonUtil
+│   ├── blockchain/    # SolanaLedgerNode + 3 Smart Contract (Registration, DataDestruction, WasteManagement)
+│   ├── service/       # WorkflowOrchestrator (CU-01..CU-20), DemoImageFactory
+│   ├── api/           # WebServer HTTP REST (JDK 17)
+│   └── Main.java      # Entry point applicazione
+├── src/test/java/it/uniba/twogood2bewasted/
+│   └── ValidationTestSuite.java   # Suite completa UT-01..12, E2E-01..05, RNF-01..07
+├── solana/            # Smart contract reali Anchor/Rust (layout PDA 82 byte)
+├── cv_module/         # Pipeline Python YOLOv8 + HITL opzionale
+├── db/schema.sql      # Schema PostgreSQL 16 con JSONB e indici GIN
+├── web/               # Frontend SPA in italiano (Dashboard, Fasi 1-4, Explorer, Admin)
+├── docker-compose.yml # PostgreSQL 16 + IPFS Kubo opzionali
+├── build.ps1          # Compilazione zero-dipendenze (JDK 17)
+├── test.ps1           # Esecuzione suite di validazione + generazione report
+└── run.ps1            # Avvio Web App su http://localhost:8080
+```
+
+## Requisiti
+
+- **Java JDK 17+** (nessuna dipendenza Maven/Gradle richiesta per il core backend, la Web App e i test)
+- *Opzionali:* Docker (per PostgreSQL 16 e IPFS Kubo), Rust/Anchor CLI (per compilare `solana/`), Python 3 + Ultralytics (per `cv_module/`)
+
+## Comandi Rapidi (Windows PowerShell)
+
+```powershell
+# Compilare il progetto
+.\build.ps1
+
+# Eseguire la suite di validazione (genera VALIDATION_REPORT.md e validation-report.json)
+.\test.ps1
+
+# Avviare l'applicazione Web su http://localhost:8080
+.\run.ps1
+```
+
+## Account Demo Preconfigurati
+
+Tutti gli account hanno password `password123` e un keypair **Ed25519** registrato sul ledger Solana locale:
+- `utente` (`UTENTE`)
+- `operatore` (`OPERATORE`)
+- `admin` (`AMMINISTRATORE`)
+- `ricondizionatore` (`RICONDIZIONATORE_LOOP_A`)
+- `riciclatore` (`RICICLATORE_LOOP_B`)

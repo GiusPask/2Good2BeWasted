@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2Good2BeWasted — Tracciabilità RAEE Blockchain</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo" aria-hidden="true">♻</div>
+      <div>
+        <div class="brand-title"><span class="green">2GOOD</span><span class="cyan">2BEWASTED</span></div>
+        <div class="brand-sub">Gruppo 64 · Economia Circolare RAEE, Solana &amp; YOLOv8</div>
+      </div>
+    </div>
+    <div class="role-switcher">
+      <span class="role-label">Ruolo attivo:</span>
+      <select id="roleSelect" title="Seleziona ruolo demo"></select>
+      <span id="roleBadge" class="badge badge-cyan">UTENTE</span>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="dashboard">Dashboard Dispositivi</button>
+    <button class="tab" data-tab="conferisci">Fase 1: Conferisci Smartphone</button>
+    <button class="tab" data-tab="operatore">Fasi 2-3: Wiping &amp; CV YOLOv8</button>
+    <button class="tab" data-tab="explorer">Explorer Solana / IPFS / PG</button>
+    <button class="tab" data-tab="admin">Admin &amp; Notifiche</button>
+  </nav>
+
+  <main class="container">
+    <div id="toast" class="toast hidden"></div>
+
+    <!-- KPI strip -->
+    <section class="kpi-grid" id="kpiStrip">
+      <div class="kpi-card">
+        <div class="kpi-label">Dispositivi tracciati</div>
+        <div class="kpi-value" id="kpiDevices">0</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Loop A (Ricondizionamento)</div>
+        <div class="kpi-value green" id="kpiLoopA">0</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Loop B (Riciclo Materie Prime)</div>
+        <div class="kpi-value amber" id="kpiLoopB">0</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Transazioni Solana confermate</div>
+        <div class="kpi-value cyan" id="kpiTx">0</div>
+      </div>
+    </section>
+
+    <!-- TAB: Dashboard -->
+    <section id="tab-dashboard" class="tab-panel active">
+      <div class="panel-header">
+        <h2>Dispositivi nel ciclo di vita</h2>
+        <button class="btn btn-secondary" id="btnRefresh">Aggiorna stato</button>
+      </div>
+      <div id="devicesList" class="devices-grid"></div>
+    </section>
+
+    <!-- TAB: Conferimento Utente (Fase 1) -->
+    <section id="tab-conferisci" class="tab-panel">
+      <div class="card">
+        <h2>Fase 1 — Scansione QR DPP &amp; Questionario (CU-04..CU-08)</h2>
+        <p class="muted">Seleziona un Digital Product Passport preconfigurato oppure incolla la tupla QR JSON conformemente al Regolamento (UE) 2023/1669.</p>
+        <div class="form-row">
+          <label for="presetDpp">Preset DPP di esempio</label>
+          <select id="presetDpp"></select>
+        </div>
+        <div class="form-row">
+          <label for="qrPayload">Payload QR code DPP (JSON o DPP|...)</label>
+          <textarea id="qrPayload" rows="3"></textarea>
+        </div>
+        <div class="form-grid">
+          <div class="form-row">
+            <label for="qAccensione">Accensione</label>
+            <select id="qAccensione"><option value="SI">SI</option><option value="NO">NO</option></select>
+          </div>
+          <div class="form-row">
+            <label for="qSchermo">Schermo</label>
+            <select id="qSchermo"><option value="INTEGRO">INTEGRO</option><option value="GRAFFIO_LIEVE">GRAFFIO_LIEVE</option><option value="INCRINATO">INCRINATO</option></select>
+          </div>
+          <div class="form-row">
+            <label for="qBatteria">Batteria</label>
+            <select id="qBatteria"><option value="BUONO">BUONO</option><option value="USURATA">USURATA</option><option value="GONFIA">GONFIA</option></select>
+          </div>
+          <div class="form-row">
+            <label for="qScheda">Scheda Madre</label>
+            <select id="qScheda"><option value="INTEGRO">INTEGRO</option><option value="DIFETTOSA">DIFETTOSA</option><option value="DANNEGGIATA">DANNEGGIATA</option></select>
+          </div>
+          <div class="form-row">
+            <label for="qSensori">Sensori</label>
+            <select id="qSensori"><option value="OK">OK</option><option value="PARZIALI">PARZIALI</option><option value="NON_FUNZIONANTI">NON_FUNZIONANTI</option></select>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn btn-primary" id="btnConferisci">Registra dispositivo &amp; genera UUID</button>
+        </div>
+        <div id="conferisciResult" class="result-box hidden"></div>
+      </div>
+
+      <div class="card">
+        <h3>Registra spedizione e tracking (CU-08)</h3>
+        <div class="form-grid">
+          <div class="form-row">
+            <label for="shipDeviceId">Dispositivo</label>
+            <select id="shipDeviceId"></select>
+          </div>
+          <div class="form-row">
+            <label for="shipCarrier">Corriere</label>
+            <select id="shipCarrier">
+              <option value="DHL">DHL</option>
+              <option value="UPS">UPS</option>
+              <option value="GLS">GLS</option>
+              <option value="BRT">BRT</option>
+              <option value="POSTE_ITALIANE">POSTE_ITALIANE</option>
+              <option value="FEDEX">FEDEX</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="shipTracking">Codice Tracking</label>
+            <input id="shipTracking" type="text" value="DHL2G2BW2026IT" />
+          </div>
+        </div>
+        <button class="btn btn-cyan" id="btnSpedisci">Conferma spedizione</button>
+      </div>
+    </section>
+
+    <!-- TAB: Operatore Fasi 2-3 -->
+    <section id="tab-operatore" class="tab-panel">
+      <div class="card">
+        <h2>Selezione dispositivo</h2>
+        <div class="form-row">
+          <label for="opDeviceId">Pratica attiva</label>
+          <select id="opDeviceId"></select>
+        </div>
+        <div id="opDeviceStatus" class="muted"></div>
+      </div>
+
+      <div class="two-col">
+        <div class="card">
+          <h3>Fase 2 — Ricezione &amp; Data Wiping NIST SP 800-88</h3>
+          <div class="actions">
+            <button class="btn btn-secondary" id="btnRicezione">1. Conferma ricezione pacco</button>
+          </div>
+          <hr />
+          <div class="form-grid">
+            <div class="form-row">
+              <label for="wipeDurata">Durata (min, max RNF-02 = 30)</label>
+              <input id="wipeDurata" type="number" value="18" min="1" max="120" />
+            </div>
+            <div class="form-row">
+              <label for="wipeBadSectors">Bad sectors NAND</label>
+              <input id="wipeBadSectors" type="number" value="0" min="0" max="50" />
+            </div>
+          </div>
+          <label class="checkbox-row"><input id="wipeGuasto" type="checkbox" /> Simula guasto hardware (CU-09 2a)</label>
+          <label class="checkbox-row"><input id="wipeResidui" type="checkbox" /> Simula dati residui (CU-10 1a)</label>
+          <div class="actions">
+            <button class="btn btn-primary" id="btnWiping">2. Esegui Wiping &amp; Notarizza su Solana</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Fase 3 — Analisi CV YOLOv8/HITL &amp; Indice R</h3>
+          <div class="form-row">
+            <label for="cvPreset">Scenario visivo (6 immagini PNG reali)</label>
+            <select id="cvPreset">
+              <option value="USURA_LIEVE_LOOP_A">Usura lieve (Schermo lieve + Batteria media) → Loop A</option>
+              <option value="DANNO_MEDIO_LOOP_B">Danni estesi su più moduli → Loop B</option>
+              <option value="GRAVE_SCHEDA_MADRE">Scheda Madre critica (g ≥ 0.80 ⇒ R = 1.00) → Loop B</option>
+            </select>
+          </div>
+          <label class="checkbox-row"><input id="hitlEnable" type="checkbox" /> Applica correzione HITL operatore su Batteria</label>
+          <div class="form-row">
+            <label for="hitlBatteria">Gravità Batteria HITL (0.00 - 1.00)</label>
+            <input id="hitlBatteria" type="number" step="0.05" min="0" max="1" value="0.20" />
+          </div>
+          <div class="actions">
+            <button class="btn btn-cyan" id="btnAnalizzaCV">3. Analizza 6 PNG, calcola R &amp; instrada</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="cvOutput" class="card hidden"></div>
+    </section>
+
+    <!-- TAB: Explorer -->
+    <section id="tab-explorer" class="tab-panel">
+      <div class="two-col">
+        <div class="card">
+          <h3>Solana PDA Ledger (Ed25519 · 82 byte base)</h3>
+          <div id="solanaExplorer"></div>
+        </div>
+        <div class="card">
+          <h3>IPFS Content-Addressed Storage</h3>
+          <div id="ipfsExplorer"></div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>PostgreSQL JSONB — Digital Product Passports</h3>
+        <div id="postgresExplorer"></div>
+      </div>
+    </section>
+
+    <!-- TAB: Admin & Notifiche -->
+    <section id="tab-admin" class="tab-panel">
+      <div class="two-col">
+        <div class="card">
+          <h3>Gestione Ruoli RBAC on-chain (CU-03)</h3>
+          <div class="form-row">
+            <label for="adminUserSelect">Attore</label>
+            <select id="adminUserSelect"></select>
+          </div>
+          <div class="form-row">
+            <label for="adminRoleSelect">Nuovo ruolo</label>
+            <select id="adminRoleSelect">
+              <option value="UTENTE">UTENTE</option>
+              <option value="OPERATORE">OPERATORE</option>
+              <option value="AMMINISTRATORE">AMMINISTRATORE</option>
+              <option value="RICONDIZIONATORE_LOOP_A">RICONDIZIONATORE_LOOP_A</option>
+              <option value="RICICLATORE_LOOP_B">RICICLATORE_LOOP_B</option>
+            </select>
+          </div>
+          <button class="btn btn-primary" id="btnUpdateRole">Firma &amp; aggiorna on-chain</button>
+          <div id="usersTableWrap" style="margin-top:16px"></div>
+        </div>
+        <div class="card">
+          <h3>Notifiche di sistema &amp; alert RNF-02</h3>
+          <div id="notificationsList"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
