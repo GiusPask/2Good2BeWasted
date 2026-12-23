@@ -858,7 +858,17 @@ async function loadExplorers() {
   ]);
   state.explorer = { solana, ipfs, postgres: pg };
   if (!state.explorerDbFilter) state.explorerDbFilter = "ALL";
+  populateIpfsDeviceFilter(ipfs);
   renderExplorerViews();
+}
+
+function populateIpfsDeviceFilter(ipfs) {
+  const sel = $("ipfsDeviceFilter");
+  if (!sel) return;
+  const prev = sel.value || "ALL";
+  const models = Array.from(new Set((ipfs || []).map((o) => o.dispositivoModello).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+  sel.innerHTML = `<option value="ALL">Tutti i telefoni</option>` + models.map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join("");
+  if (prev === "ALL" || models.includes(prev)) sel.value = prev;
 }
 
 function ipfsObjectUrl(cid, download = false) {
@@ -867,10 +877,10 @@ function ipfsObjectUrl(cid, download = false) {
 }
 
 function formatCatBadge(cat) {
-  if (cat === "IMMAGINE") return `<span class="badge badge-cyan">IMMAGINE</span>`;
-  if (cat === "CERTIFICATO") return `<span class="badge badge-green">CERTIFICATO</span>`;
-  if (cat === "BUNDLE_CV") return `<span class="badge badge-amber">BUNDLE_CV</span>`;
-  return `<span class="badge badge-cyan">${esc(cat || "DATI")}</span>`;
+  if (cat === "CERTIFICATO") return `<span class="badge badge-green">Certificato Sanitizzazione</span>`;
+  if (cat === "IMMAGINE_CV") return `<span class="badge badge-cyan">Immagine CV</span>`;
+  if (cat === "BUNDLE_CV") return `<span class="badge badge-amber">Bundle Immagini CV</span>`;
+  return `<span class="badge badge-cyan">${esc(cat || "Dati")}</span>`;
 }
 
 function matchesQuery(q, ...values) {
@@ -884,35 +894,57 @@ function renderExplorerViews() {
   const q = ($("dbSearchInput")?.value || "").trim().toLowerCase();
   const dbFilter = state.explorerDbFilter || "ALL";
   const ipfsCat = $("ipfsCategoryFilter")?.value || "ALL";
+  const ipfsDev = $("ipfsDeviceFilter")?.value || "ALL";
   const pgClass = $("pgClassFilter")?.value || "ALL";
 
   $("cardExplorerIpfs").classList.toggle("hidden", dbFilter !== "ALL" && dbFilter !== "IPFS");
   $("cardExplorerPostgres").classList.toggle("hidden", dbFilter !== "ALL" && dbFilter !== "POSTGRES");
   $("cardExplorerSolana").classList.toggle("hidden", dbFilter !== "ALL" && dbFilter !== "SOLANA");
 
-  // 1) IPFS completo filtrato
+  // 1) IPFS completo filtrato per categoria, telefono e ricerca globale
   const ipfsRows = (ipfs || []).filter((o) => {
     if (ipfsCat !== "ALL" && o.categoria !== ipfsCat) return false;
-    return matchesQuery(q, o.cid, o.mimeType, o.categoria, o.dispositivoModello, o.componente, o.etichetta, o.codiceUnivoco, o.sha256Current);
+    if (ipfsDev !== "ALL" && (o.dispositivoModello || "") !== ipfsDev) return false;
+    return matchesQuery(
+      q,
+      o.cid,
+      o.mimeType,
+      o.categoria,
+      o.categoriaLabel,
+      o.dispositivoModello,
+      o.dispositivoEprel,
+      o.dispositivoStato,
+      o.componente,
+      o.etichetta,
+      o.codiceUnivoco,
+      o.sha256Current
+    );
   });
+  const countCert = ipfsRows.filter((o) => o.categoria === "CERTIFICATO").length;
+  const countImg = ipfsRows.filter((o) => o.categoria === "IMMAGINE_CV").length;
+  const countBundle = ipfsRows.filter((o) => o.categoria === "BUNDLE_CV").length;
+
   $("ipfsExplorer").innerHTML = ipfsRows.length ? `
-    <div class="muted">Visualizzati <strong>${ipfsRows.length}</strong> su <strong>${ipfs.length}</strong> oggetti totali.</div>
+    <div class="muted">Visualizzati <strong>${ipfsRows.length}</strong> su <strong>${ipfs.length}</strong> oggetti — <span class="green"><strong>${countCert}</strong> Certificati</span> · <span class="cyan"><strong>${countImg}</strong> Immagini CV</span> · <span class="amber"><strong>${countBundle}</strong> Bundle CV</span></div>
     <div class="db-scroll">
       <table class="table">
-        <thead><tr><th>Anteprima</th><th>Categoria</th><th>Dispositivo / Contenuto</th><th>CID</th><th>MIME</th><th>Size</th><th>Azioni</th></tr></thead>
+        <thead><tr><th>Anteprima</th><th>Categoria</th><th>Telefono riferito</th><th>Dettaglio / Componente</th><th>CID</th><th>Tipo / Size</th><th>Azioni</th></tr></thead>
         <tbody>${ipfsRows.map((o) => `
           <tr>
-            <td>${o.categoria === "IMMAGINE"
+            <td>${o.categoria === "IMMAGINE_CV"
               ? `<img class="ipfs-thumb" src="${ipfsObjectUrl(o.cid)}" alt="${esc(o.etichetta || o.cid)}" onclick="openIpfsViewer('${esc(o.cid)}')" />`
-              : `<span class="mono muted">${o.categoria === "CERTIFICATO" ? "JSON" : "BUNDLE"}</span>`}</td>
+              : `<span class="mono muted">${o.categoria === "CERTIFICATO" ? "CERT" : "BUNDLE"}</span>`}</td>
             <td>${formatCatBadge(o.categoria)}</td>
             <td>
-              <strong>${esc(o.dispositivoModello || "—")}</strong>
-              <div class="muted" style="font-size:11px">${esc(o.etichetta || o.componente || "")}</div>
+              <strong>${esc(o.dispositivoModello || "Non associato")}</strong>
+              <div class="mono" style="font-size:10px">${o.dispositivoEprel ? `EPREL ${esc(o.dispositivoEprel)} · ` : ""}${o.codiceUnivoco ? esc(o.codiceUnivoco.slice(0, 13)) + "…" : ""}</div>
             </td>
-            <td class="mono" title="${esc(o.cid)}">${esc(o.cid.slice(0, 16))}…</td>
-            <td class="mono">${esc(o.mimeType)}</td>
-            <td>${formatBytes(o.sizeBytes)}</td>
+            <td>
+              <strong>${esc(o.componente || o.categoriaLabel || "—")}</strong>
+              <div class="muted" style="font-size:11px">${esc(o.etichetta || "")}</div>
+            </td>
+            <td class="mono" title="${esc(o.cid)}">${esc(o.cid.slice(0, 14))}…</td>
+            <td class="mono">${esc(o.mimeType)}<div class="muted" style="font-size:10px">${formatBytes(o.sizeBytes)}</div></td>
             <td style="white-space:nowrap">
               <button class="btn btn-sm btn-cyan" onclick="openIpfsViewer('${esc(o.cid)}')">Visualizza</button>
               <a class="btn btn-sm btn-secondary" style="text-decoration:none" href="${ipfsObjectUrl(o.cid, true)}">Scarica</a>
@@ -1006,8 +1038,8 @@ async function openIpfsViewer(cid) {
   const metaHtml = `
     <div class="meta-grid" style="margin-bottom:10px">
       <div class="meta-box"><span class="meta-k">CID</span><span class="meta-v mono">${esc(cid)}</span></div>
-      <div class="meta-box"><span class="meta-k">Categoria / MIME</span><span class="meta-v">${esc(meta.categoria || "—")} · ${esc(meta.mimeType || "—")}</span></div>
-      <div class="meta-box"><span class="meta-k">Dispositivo</span><span class="meta-v">${esc(meta.dispositivoModello || "—")} ${meta.componente ? `(${esc(meta.componente)})` : ""}</span></div>
+      <div class="meta-box"><span class="meta-k">Categoria / MIME</span><span class="meta-v">${esc(meta.categoriaLabel || meta.categoria || "—")} · ${esc(meta.mimeType || "—")}</span></div>
+      <div class="meta-box"><span class="meta-k">Telefono riferito</span><span class="meta-v">${esc(meta.dispositivoModello || "—")} ${meta.dispositivoEprel ? `(EPREL ${esc(meta.dispositivoEprel)})` : ""} ${meta.componente ? `· ${esc(meta.componente)}` : ""}</span></div>
       <div class="meta-box"><span class="meta-k">SHA-256 attuale</span><span class="meta-v mono">${esc(meta.sha256Current || "—")}</span></div>
     </div>
     <div class="actions" style="margin-bottom:10px">
@@ -1015,7 +1047,7 @@ async function openIpfsViewer(cid) {
     </div>
   `;
 
-  if ((meta.mimeType || "").startsWith("image/") || meta.categoria === "IMMAGINE") {
+  if ((meta.mimeType || "").startsWith("image/") || meta.categoria === "IMMAGINE_CV") {
     body.innerHTML = `${metaHtml}<img class="ipfs-preview-img" src="${ipfsObjectUrl(cid)}" alt="${esc(cid)}" />`;
     return;
   }
@@ -1427,11 +1459,13 @@ $("btnCreateUser").addEventListener("click", async () => {
 
 // ---- EVENTI EXPLORER GLOBALE DATABASE ----
 $("dbSearchInput")?.addEventListener("input", renderExplorerViews);
+$("ipfsDeviceFilter")?.addEventListener("change", renderExplorerViews);
 $("ipfsCategoryFilter")?.addEventListener("change", renderExplorerViews);
 $("pgClassFilter")?.addEventListener("change", renderExplorerViews);
 $("btnExplorerRefresh")?.addEventListener("click", loadExplorers);
 $("btnExplorerClear")?.addEventListener("click", () => {
   $("dbSearchInput").value = "";
+  if ($("ipfsDeviceFilter")) $("ipfsDeviceFilter").value = "ALL";
   $("ipfsCategoryFilter").value = "ALL";
   $("pgClassFilter").value = "ALL";
   state.explorerDbFilter = "ALL";

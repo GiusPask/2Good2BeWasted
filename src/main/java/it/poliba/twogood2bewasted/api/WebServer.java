@@ -349,45 +349,108 @@ public class WebServer {
         }
     }
 
+    private void mergeCidAssociation(
+            Map<String, Map<String, Object>> cidIndex,
+            String cid,
+            DispositivoAndroid d,
+            String componente,
+            Integer componenteOrdine,
+            String etichetta) {
+        String modello = d.getModello();
+        String eprel = d.getDpp() != null ? d.getDpp().getNumeroRegistrazioneEPREL() : null;
+        String devId = d.getCodiceUnivoco().toString();
+        String stato = d.getStato().name();
+
+        Map<String, Object> existing = cidIndex.get(cid);
+        if (existing == null) {
+            Map<String, Object> info = new LinkedHashMap<>();
+            info.put("codiceUnivoco", devId);
+            info.put("dispositivoModello", modello);
+            if (eprel != null && !eprel.isBlank()) {
+                info.put("dispositivoEprel", eprel);
+            }
+            info.put("dispositivoStato", stato);
+            if (componente != null) {
+                info.put("componente", componente);
+            }
+            if (componenteOrdine != null) {
+                info.put("componenteOrdine", componenteOrdine);
+            }
+            info.put("etichetta", etichetta);
+            cidIndex.put(cid, info);
+        } else {
+            String prevMod = String.valueOf(existing.get("dispositivoModello"));
+            if (!prevMod.contains(modello)) {
+                existing.put("dispositivoModello", prevMod + ", " + modello);
+            }
+        }
+    }
+
     private void enrichIpfsMetadata(List<Map<String, Object>> metaList) {
-        Map<String, Map<String, String>> cidIndex = new LinkedHashMap<>();
+        Map<String, Map<String, Object>> cidIndex = new LinkedHashMap<>();
+        List<Componente> ordine = Componente.ordineStandard();
         for (DispositivoAndroid d : orchestrator.listDispositivi()) {
-            String devId = d.getCodiceUnivoco().toString();
-            String modello = d.getModello();
             if (d.getCertificatoSanitizzazione() != null && d.getCertificatoSanitizzazione().getCidIPFSCertificato() != null) {
-                Map<String, String> info = new LinkedHashMap<>();
-                info.put("codiceUnivoco", devId);
-                info.put("dispositivoModello", modello);
-                info.put("etichetta", "Certificato NIST SP 800-88");
-                cidIndex.put(d.getCertificatoSanitizzazione().getCidIPFSCertificato(), info);
+                int min = d.getCertificatoSanitizzazione().getDurataMinuti();
+                mergeCidAssociation(cidIndex,
+                        d.getCertificatoSanitizzazione().getCidIPFSCertificato(),
+                        d,
+                        null,
+                        null,
+                        "Certificato NIST SP 800-88 (" + min + " min)");
             }
             if (d.getAnalisiComputerVision() != null && d.getAnalisiComputerVision().getCidIPFSImmagini() != null) {
-                Map<String, String> info = new LinkedHashMap<>();
-                info.put("codiceUnivoco", devId);
-                info.put("dispositivoModello", modello);
-                info.put("etichetta", "Bundle 6 immagini CV + report");
-                cidIndex.put(d.getAnalisiComputerVision().getCidIPFSImmagini(), info);
+                mergeCidAssociation(cidIndex,
+                        d.getAnalisiComputerVision().getCidIPFSImmagini(),
+                        d,
+                        null,
+                        null,
+                        "Bundle 6 Immagini CV + Report");
             }
-            for (Componente c : Componente.ordineStandard()) {
+            for (int i = 0; i < ordine.size(); i++) {
+                Componente c = ordine.get(i);
                 byte[] img = d.getImmagineComponente(c);
                 if (img != null && img.length > 0) {
                     String imgCid = orchestrator.getIpfsRepo().calcolaCID(img);
-                    Map<String, String> info = new LinkedHashMap<>();
-                    info.put("codiceUnivoco", devId);
-                    info.put("dispositivoModello", modello);
-                    info.put("componente", c.name());
-                    info.put("etichetta", "Immagine " + c.name());
-                    cidIndex.put(imgCid, info);
+                    mergeCidAssociation(cidIndex,
+                            imgCid,
+                            d,
+                            c.name(),
+                            i,
+                            "Immagine CV — " + c.name());
                 }
             }
         }
         for (Map<String, Object> m : metaList) {
             String cid = String.valueOf(m.get("cid"));
-            Map<String, String> extra = cidIndex.get(cid);
+            Map<String, Object> extra = cidIndex.get(cid);
             if (extra != null) {
                 m.putAll(extra);
             }
         }
+        // Ordina per telefono -> CERTIFICATO -> BUNDLE_CV -> IMMAGINE_CV (ordine componenti standard)
+        metaList.sort((a, b) -> {
+            String ma = a.get("dispositivoModello") != null ? String.valueOf(a.get("dispositivoModello")) : "zzz";
+            String mb = b.get("dispositivoModello") != null ? String.valueOf(b.get("dispositivoModello")) : "zzz";
+            int cm = ma.compareToIgnoreCase(mb);
+            if (cm != 0) return cm;
+            int oa = ipfsCatSortRank(String.valueOf(a.get("categoria")));
+            int ob = ipfsCatSortRank(String.valueOf(b.get("categoria")));
+            if (oa != ob) return Integer.compare(oa, ob);
+            int pa = a.get("componenteOrdine") instanceof Number n ? n.intValue() : 99;
+            int pb = b.get("componenteOrdine") instanceof Number n ? n.intValue() : 99;
+            if (pa != pb) return Integer.compare(pa, pb);
+            return String.valueOf(a.get("cid")).compareTo(String.valueOf(b.get("cid")));
+        });
+    }
+
+    private static int ipfsCatSortRank(String cat) {
+        return switch (cat) {
+            case "CERTIFICATO" -> 0;
+            case "BUNDLE_CV" -> 1;
+            case "IMMAGINE_CV" -> 2;
+            default -> 3;
+        };
     }
 
     private boolean isQueryFlagTrue(HttpExchange ex, String paramName) {

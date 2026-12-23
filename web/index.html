@@ -365,14 +365,19 @@
         </div>
 
         <div class="card" id="cardExplorerIpfs">
-          <div class="panel-header" style="margin-bottom:10px">
-            <h3 style="margin:0">IPFS Content-Addressed Storage (Immagini, Certificati, Bundle CV)</h3>
-            <select id="ipfsCategoryFilter" style="padding:6px 10px;font-size:12px">
-              <option value="ALL">Tutte le categorie</option>
-              <option value="IMMAGINE">Solo Immagini</option>
-              <option value="CERTIFICATO">Solo Certificati NIST</option>
-              <option value="BUNDLE_CV">Solo Bundle CV</option>
-            </select>
+          <div class="panel-header" style="margin-bottom:10px;flex-wrap:wrap;gap:8px">
+            <h3 style="margin:0">IPFS Content-Addressed Storage (Certificati Sanitizzazione &amp; Immagini CV)</h3>
+            <div style="display:flex;flex-wrap:wrap;gap:8px">
+              <select id="ipfsDeviceFilter" style="padding:6px 10px;font-size:12px">
+                <option value="ALL">Tutti i telefoni</option>
+              </select>
+              <select id="ipfsCategoryFilter" style="padding:6px 10px;font-size:12px">
+                <option value="ALL">Tutte le categorie</option>
+                <option value="CERTIFICATO">Certificati Sanitizzazione</option>
+                <option value="IMMAGINE_CV">Immagini CV</option>
+                <option value="BUNDLE_CV">Bundle Immagini CV</option>
+              </select>
+            </div>
           </div>
           <div id="ipfsExplorer"></div>
         </div>

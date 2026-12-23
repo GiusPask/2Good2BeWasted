@@ -749,20 +749,40 @@ public class ValidationTestSuite {
                 assertTrue(listRes.statusCode() == 200, "OPERATORE GET /api/explorer/ipfs -> " + listRes.statusCode());
                 @SuppressWarnings("unchecked")
                 List<Object> items = (List<Object>) JsonUtil.parse(listRes.body());
-                assertTrue(items.size() > 10, "Attesi oggetti IPFS multipli dai dati demo, trovati " + items.size());
+                assertTrue(items.size() == 32, "Attesi 32 oggetti IPFS unici dai 4 dispositivi demo (4 cert + 24 img CV + 4 bundle), trovati " + items.size());
 
                 String imgCid = null;
                 String certCid = null;
-                boolean hasEnrichedModel = false;
+                int countCert = 0;
+                int countImg = 0;
+                int countBundle = 0;
+                java.util.Set<String> validComps = new java.util.HashSet<>(
+                        Componente.ordineStandard().stream().map(Enum::name).toList());
                 for (Object it : items) {
                     @SuppressWarnings("unchecked")
                     Map<String, Object> m = (Map<String, Object>) it;
-                    assertTrue(m.get("categoria") != null, "Campo categoria mancante in metadata IPFS");
-                    if (m.get("dispositivoModello") != null) hasEnrichedModel = true;
-                    if (imgCid == null && "IMMAGINE".equals(m.get("categoria"))) imgCid = String.valueOf(m.get("cid"));
-                    if (certCid == null && "CERTIFICATO".equals(m.get("categoria"))) certCid = String.valueOf(m.get("cid"));
+                    String cat = String.valueOf(m.get("categoria"));
+                    assertTrue(m.get("categoriaLabel") != null, "Campo categoriaLabel mancante in metadata IPFS");
+                    assertTrue(m.get("dispositivoModello") != null && m.get("codiceUnivoco") != null,
+                            "Ogni oggetto IPFS deve indicare telefono riferito e codiceUnivoco: " + m);
+                    switch (cat) {
+                        case "CERTIFICATO" -> {
+                            countCert++;
+                            if (certCid == null) certCid = String.valueOf(m.get("cid"));
+                        }
+                        case "IMMAGINE_CV" -> {
+                            countImg++;
+                            assertTrue(validComps.contains(String.valueOf(m.get("componente"))),
+                                    "IMMAGINE_CV priva di componente valida: " + m.get("componente"));
+                            if (imgCid == null) imgCid = String.valueOf(m.get("cid"));
+                        }
+                        case "BUNDLE_CV" -> countBundle++;
+                        default -> throw new AssertionError("Categoria IPFS inattesa: " + cat);
+                    }
                 }
-                assertTrue(imgCid != null && certCid != null && hasEnrichedModel, "Mancano immagine, certificato o arricchimento modello");
+                assertTrue(countCert == 4 && countImg == 24 && countBundle == 4,
+                        String.format("Conteggi categorie errati: cert=%d, img=%d, bundle=%d", countCert, countImg, countBundle));
+                assertTrue(imgCid != null && certCid != null, "Mancano immagine CV o certificato");
 
                 // 2) Download immagine e certificato per OPERATORE e ADMIN
                 HttpResponse<byte[]> imgRes = client.send(

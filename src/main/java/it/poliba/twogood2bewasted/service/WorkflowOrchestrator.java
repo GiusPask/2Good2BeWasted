@@ -86,7 +86,7 @@ public class WorkflowOrchestrator {
         eseguiDataWipingECertifica(operatore, d1.getCodiceUnivoco(), 14, false, false, 0);
         eseguiAnalisiCVeInstrada(operatore, d1.getCodiceUnivoco(),
                 DemoImageFactory.generaSetCompleto(DemoImageFactory.LivelloDanno.INTEGRO,
-                        Map.of(Componente.BATTERIA, DemoImageFactory.LivelloDanno.LIEVE)),
+                        Map.of(Componente.BATTERIA, DemoImageFactory.LivelloDanno.LIEVE), 1),
                 Map.of());
         completaCicloLoop(ricond, d1.getCodiceUnivoco(), true, "Batteria sostituita con ricambio modulare originale. Test QC superati.");
 
@@ -100,7 +100,7 @@ public class WorkflowOrchestrator {
         eseguiAnalisiCVeInstrada(operatore, d2.getCodiceUnivoco(),
                 DemoImageFactory.generaSetCompleto(DemoImageFactory.LivelloDanno.MEDIO,
                         Map.of(Componente.SCHEDA_MADRE, DemoImageFactory.LivelloDanno.CRITICO,
-                               Componente.SCHERMO, DemoImageFactory.LivelloDanno.CRITICO)),
+                               Componente.SCHERMO, DemoImageFactory.LivelloDanno.CRITICO), 2),
                 Map.of());
         completaCicloLoop(ricicl, d2.getCodiceUnivoco(), true, "Recuperati 0.03g oro, 14g rame e cobalto dalla batteria.");
 
@@ -119,7 +119,7 @@ public class WorkflowOrchestrator {
         eseguiDataWipingECertifica(operatore, d4.getCodiceUnivoco(), 16, false, false, 0);
         eseguiAnalisiCVeInstrada(operatore, d4.getCodiceUnivoco(),
                 DemoImageFactory.generaSetCompleto(DemoImageFactory.LivelloDanno.INTEGRO,
-                        Map.of(Componente.BATTERIA, DemoImageFactory.LivelloDanno.MEDIO)),
+                        Map.of(Componente.BATTERIA, DemoImageFactory.LivelloDanno.MEDIO), 3),
                 Map.of());
 
         // Demo 5: Samsung Galaxy S24 (EPREL 2600412, Classe E) -> INSTRADATO_LOOP_B (coda RICICLATORE_LOOP_B)
@@ -132,7 +132,7 @@ public class WorkflowOrchestrator {
         eseguiAnalisiCVeInstrada(operatore, d5.getCodiceUnivoco(),
                 DemoImageFactory.generaSetCompleto(DemoImageFactory.LivelloDanno.MEDIO,
                         Map.of(Componente.SCHEDA_MADRE, DemoImageFactory.LivelloDanno.CRITICO,
-                               Componente.BATTERIA, DemoImageFactory.LivelloDanno.CRITICO)),
+                               Componente.BATTERIA, DemoImageFactory.LivelloDanno.CRITICO), 4),
                 Map.of());
     }
 

@@ -109,10 +109,14 @@ public final class DemoImageFactory {
     }
 
     public static Map<Componente, byte[]> generaSetCompleto(LivelloDanno defaultLivello, Map<Componente, LivelloDanno> overrides) {
+        return generaSetCompleto(defaultLivello, overrides, 0);
+    }
+
+    public static Map<Componente, byte[]> generaSetCompleto(LivelloDanno defaultLivello, Map<Componente, LivelloDanno> overrides, int seed) {
         Map<Componente, byte[]> out = new LinkedHashMap<>();
         for (Componente c : Componente.ordineStandard()) {
             LivelloDanno liv = (overrides != null && overrides.containsKey(c)) ? overrides.get(c) : defaultLivello;
-            out.put(c, generaPngComponente(c, liv));
+            out.put(c, generaPngComponente(c, liv, seed));
         }
         return out;
     }

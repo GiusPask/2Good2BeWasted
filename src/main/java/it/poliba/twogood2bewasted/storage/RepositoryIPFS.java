@@ -198,7 +198,7 @@ public class RepositoryIPFS {
     public String getCategoriaOggetto(String cid) {
         String mime = getMimeType(cid);
         if (mime.startsWith("image/")) {
-            return "IMMAGINE";
+            return "IMMAGINE_CV";
         }
         if (certIdToCid.containsValue(cid)) {
             return "CERTIFICATO";
@@ -218,6 +218,16 @@ public class RepositoryIPFS {
         return "DATI";
     }
 
+    public static String getCategoriaLabel(String categoria) {
+        if (categoria == null) return "Dati";
+        return switch (categoria) {
+            case "CERTIFICATO" -> "Certificato Sanitizzazione";
+            case "IMMAGINE_CV" -> "Immagine CV";
+            case "BUNDLE_CV" -> "Bundle Immagini CV";
+            default -> "Dati";
+        };
+    }
+
     private static String detectImageMimeTypeStrict(byte[] data) {
         if (data == null || data.length < 4) return null;
         if ((data[0] & 0xFF) == 0x89 && (data[1] & 0xFF) == 0x50
@@ -234,9 +244,9 @@ public class RepositoryIPFS {
 
     private static int categoriaOrder(String cat) {
         return switch (cat) {
-            case "IMMAGINE" -> 0;
-            case "CERTIFICATO" -> 1;
-            case "BUNDLE_CV" -> 2;
+            case "CERTIFICATO" -> 0;
+            case "BUNDLE_CV" -> 1;
+            case "IMMAGINE_CV" -> 2;
             default -> 3;
         };
     }
@@ -246,11 +256,13 @@ public class RepositoryIPFS {
         for (Map.Entry<String, byte[]> e : store.entrySet()) {
             String cid = e.getKey();
             byte[] data = e.getValue();
+            String categoria = getCategoriaOggetto(cid);
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("cid", cid);
             m.put("sizeBytes", data.length);
             m.put("mimeType", getMimeType(cid));
-            m.put("categoria", getCategoriaOggetto(cid));
+            m.put("categoria", categoria);
+            m.put("categoriaLabel", getCategoriaLabel(categoria));
             m.put("sha256Current", crypto.calcolaHashSHA256(data));
             out.add(m);
         }
