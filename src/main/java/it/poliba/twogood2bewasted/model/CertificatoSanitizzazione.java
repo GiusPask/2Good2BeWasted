@@ -1,0 +1,137 @@
+package it.poliba.twogood2bewasted.model;
+
+import it.poliba.twogood2bewasted.storage.JsonUtil;
+
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Certificato di sanitizzazione conforme a NIST SP 800-88 e Art. 17 GDPR (RF-10, RF-11, RNF-02, RNF-05).
+ * NON contiene mai dati personali in chiaro (email, username, password, nome, IMEI).
+ */
+public class CertificatoSanitizzazione {
+    public static final int SOGLIA_MAX_MINUTI_RNF02 = 30;
+
+    private UUID idCertificato;
+    private UUID codiceUnivocoDispositivo;
+    private String standard = "NIST SP 800-88";
+    private String metodo = "Crypto-Erase + Single-Pass Overwrite (Purge)";
+    private String cidIPFSCertificato;
+    private String hashSHA256Certificato;
+    private long dataEsecuzione;
+    private int durataMinuti = 18;
+    private boolean guastiHardware;
+    private boolean datiResidui;
+    private int badSectorsRilevati;
+    private boolean wipingSuperato;
+    private boolean oltreTempoStimato;
+    private String pdaSolana;
+    private String txSignature;
+    private List<String> supportiSanitizzati = List.of("RAM", "NAND_FLASH", "SIM", "SD");
+
+    public CertificatoSanitizzazione() {
+        this.idCertificato = UUID.randomUUID();
+    }
+
+    public boolean eseguiDataWiping(UUID codiceUnivoco) {
+        return eseguiDataWiping(codiceUnivoco, 18, false, false, 0);
+    }
+
+    /**
+     * Esegue la procedura di sanitizzazione logica e crittografica NIST SP 800-88.
+     * Scenari alternativi gestiti:
+     * - guastoHardware == true (CU-09 2a) -> impossibile avviare wiping
+     * - durataMinuti > 30 (CU-09 3a, RNF-02) -> completata oltre tempo, segnala ad admin
+     * - residuiDati == true (CU-10 1a) -> blocca generazione certificato, richiede ripetizione
+     */
+    public boolean eseguiDataWiping(
+            UUID codiceUnivoco,
+            int durataMinuti,
+            boolean guastoHardware,
+            boolean residuiDati,
+            int badSectors) {
+        this.codiceUnivocoDispositivo = codiceUnivoco;
+        this.dataEsecuzione = System.currentTimeMillis();
+        this.durataMinuti = Math.max(1, durataMinuti);
+        this.guastiHardware = guastoHardware;
+        this.datiResidui = residuiDati;
+        this.badSectorsRilevati = Math.max(0, badSectors);
+        this.oltreTempoStimato = this.durataMinuti > SOGLIA_MAX_MINUTI_RNF02;
+
+        if (guastoHardware) {
+            this.wipingSuperato = false;
+            return false;
+        }
+        if (residuiDati) {
+            this.wipingSuperato = false;
+            return false;
+        }
+        this.wipingSuperato = true;
+        return true;
+    }
+
+    /**
+     * Serializza il certificato privo di dati personali in chiaro (GDPR Art. 17 / RNF-05).
+     */
+    public byte[] generaCertificato() {
+        if (!wipingSuperato) {
+            throw new IllegalStateException("Impossibile generare il certificato: sanitizzazione non convalidata (guasti HW o dati residui).");
+        }
+        Map<String, Object> doc = new LinkedHashMap<>();
+        doc.put("idCertificato", idCertificato.toString());
+        doc.put("codiceUnivocoPratica", codiceUnivocoDispositivo != null ? codiceUnivocoDispositivo.toString() : null);
+        doc.put("standard", standard);
+        doc.put("metodo", metodo);
+        doc.put("supportiSanitizzati", supportiSanitizzati);
+        doc.put("durataMinuti", durataMinuti);
+        doc.put("conformeTempoRNF02", !oltreTempoStimato);
+        doc.put("integritaCelleNAND", badSectorsRilevati == 0 ? "INTEGRE" : "BAD_SECTORS_" + badSectorsRilevati);
+        doc.put("datiResiduiRilevati", false);
+        doc.put("conformitaGDPR", "Art. 17 GDPR - Diritto all'Oblio (zero PII in chiaro)");
+        doc.put("esitoValidazione", "SANITIZZATO_CONVALIDATO");
+        doc.put("dataEsecuzioneEpochMs", dataEsecuzione);
+        return JsonUtil.prettyPrint(doc).getBytes(StandardCharsets.UTF_8);
+    }
+
+    public Map<String, Object> toMap() {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("idCertificato", idCertificato.toString());
+        m.put("standard", standard);
+        m.put("metodo", metodo);
+        m.put("durataMinuti", durataMinuti);
+        m.put("guastiHardware", guastiHardware);
+        m.put("datiResidui", datiResidui);
+        m.put("badSectorsRilevati", badSectorsRilevati);
+        m.put("wipingSuperato", wipingSuperato);
+        m.put("oltreTempoStimato", oltreTempoStimato);
+        m.put("supportiSanitizzati", supportiSanitizzati);
+        m.put("cidIPFSCertificato", cidIPFSCertificato);
+        m.put("hashSHA256Certificato", hashSHA256Certificato);
+        m.put("pdaSolana", pdaSolana);
+        m.put("txSignature", txSignature);
+        m.put("dataEsecuzione", dataEsecuzione);
+        return m;
+    }
+
+    public UUID getIdCertificato() { return idCertificato; }
+    public String getStandard() { return standard; }
+    public String getMetodo() { return metodo; }
+    public String getCidIPFSCertificato() { return cidIPFSCertificato; }
+    public void setCidIPFSCertificato(String cidIPFSCertificato) { this.cidIPFSCertificato = cidIPFSCertificato; }
+    public String getHashSHA256Certificato() { return hashSHA256Certificato; }
+    public void setHashSHA256Certificato(String hashSHA256Certificato) { this.hashSHA256Certificato = hashSHA256Certificato; }
+    public long getDataEsecuzione() { return dataEsecuzione; }
+    public int getDurataMinuti() { return durataMinuti; }
+    public boolean isGuastiHardware() { return guastiHardware; }
+    public boolean isDatiResidui() { return datiResidui; }
+    public int getBadSectorsRilevati() { return badSectorsRilevati; }
+    public boolean isWipingSuperato() { return wipingSuperato; }
+    public boolean isOltreTempoStimato() { return oltreTempoStimato; }
+    public String getPdaSolana() { return pdaSolana; }
+    public void setPdaSolana(String pdaSolana) { this.pdaSolana = pdaSolana; }
+    public String getTxSignature() { return txSignature; }
+    public void setTxSignature(String txSignature) { this.txSignature = txSignature; }
+}
