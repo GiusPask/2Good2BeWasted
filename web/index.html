@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2Good2BeWasted — Tracciabilità RAEE Blockchain</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- ==================== SCHERMATA LOGIN / REGISTRAZIONE ==================== -->
+  <section id="authScreen" class="auth-screen">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-logo" aria-hidden="true">♻</div>
+        <div>
+          <div class="brand-title"><span class="green">2GOOD</span><span class="cyan">2BEWASTED</span></div>
+          <div class="brand-sub">Gruppo 64 · Accesso protetto RBAC &amp; Smart Contract Registration</div>
+        </div>
+      </div>
+
+      <div class="auth-switch">
+        <button class="auth-tab active" data-auth="login" id="btnAuthTabLogin">Accedi</button>
+        <button class="auth-tab" data-auth="register" id="btnAuthTabRegister">Registrati come Utente</button>
+      </div>
+
+      <form id="loginForm" class="auth-form">
+        <div class="form-row">
+          <label for="loginUsername">Username</label>
+          <input id="loginUsername" type="text" required placeholder="es. utente" autocomplete="username" />
+        </div>
+        <div class="form-row">
+          <label for="loginPassword">Password</label>
+          <input id="loginPassword" type="password" required placeholder="password123" autocomplete="current-password" />
+        </div>
+        <button type="submit" class="btn btn-primary" style="width:100%">Accedi con verifica on-chain</button>
+      </form>
+
+      <form id="registerForm" class="auth-form hidden">
+        <p class="muted" style="margin-top:0">La registrazione pubblica assegna sempre il ruolo <strong>UTENTE</strong> (solo l'Amministratore può conferire ruoli operativi).</p>
+        <div class="form-row">
+          <label for="regUsername">Username</label>
+          <input id="regUsername" type="text" required placeholder="es. mario.rossi" />
+        </div>
+        <div class="form-row">
+          <label for="regEmail">Email</label>
+          <input id="regEmail" type="email" required placeholder="mario.rossi@esempio.it" />
+        </div>
+        <div class="form-row">
+          <label for="regPassword">Password</label>
+          <input id="regPassword" type="password" required minlength="6" />
+        </div>
+        <button type="submit" class="btn btn-cyan" style="width:100%">Crea account Utente &amp; Keypair Solana</button>
+      </form>
+
+      <div id="authError" class="verify-box verify-fail hidden"></div>
+
+      <div class="demo-accounts">
+        <div class="demo-title">Accesso rapido account demo (esegue autenticazione reale con Bearer Token)</div>
+        <div class="demo-grid">
+          <button class="demo-btn" onclick="quickLogin('utente')">
+            <strong>Utente</strong>
+            <span>Conferisce il telefono &amp; vede l'esito finale</span>
+          </button>
+          <button class="demo-btn" onclick="quickLogin('operatore')">
+            <strong>Operatore</strong>
+            <span>Ricezione, Wiping NIST, CV YOLOv8 &amp; Routing</span>
+          </button>
+          <button class="demo-btn" onclick="quickLogin('ricondizionatore')">
+            <strong>Ricondizionatore (Loop A)</strong>
+            <span>Sostituisce moduli &amp; completa riuso</span>
+          </button>
+          <button class="demo-btn" onclick="quickLogin('riciclatore')">
+            <strong>Riciclatore (Loop B)</strong>
+            <span>Recupera materie prime critiche</span>
+          </button>
+          <button class="demo-btn" onclick="quickLogin('admin')" style="grid-column: span 2;">
+            <strong>Amministratore</strong>
+            <span>Audit globale, gestione ruoli RBAC on-chain &amp; Explorer Solana/IPFS/PG</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== APP AUTENTICATA ==================== -->
+  <div id="appShell" class="hidden">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">♻</div>
+        <div>
+          <div class="brand-title"><span class="green">2GOOD</span><span class="cyan">2BEWASTED</span></div>
+          <div class="brand-sub" id="roleSubtitle">Workspace protetto RBAC</div>
+        </div>
+      </div>
+      <div class="user-bar">
+        <div class="user-meta">
+          <strong id="activeUsername">utente</strong>
+          <span class="mono" id="activePubkey"></span>
+        </div>
+        <span id="roleBadge" class="badge badge-cyan">UTENTE</span>
+        <button class="btn btn-sm btn-secondary" id="btnLogout">Esci / Cambia account</button>
+      </div>
+    </header>
+
+    <nav class="tabs" id="navTabs"></nav>
+
+    <main class="container">
+      <section class="kpi-grid" id="kpiStrip"></section>
+
+      <!-- TAB: UTENTE — I miei dispositivi & Esiti -->
+      <section id="tab-my-devices" class="tab-panel">
+        <div class="panel-header">
+          <div>
+            <h2>I miei smartphone &amp; Esiti finali</h2>
+            <p class="muted" style="margin:2px 0 0">Puoi monitorare solo i tuoi dispositivi, consultare l'Indice R, la classe finale e verificare crittograficamente il certificato di cancellazione dati.</p>
+          </div>
+          <button class="btn btn-secondary" onclick="refreshWorkspace()">Aggiorna</button>
+        </div>
+        <div id="myDevicesList" class="devices-grid"></div>
+        <div class="card" style="margin-top:18px">
+          <h3>Le mie notifiche</h3>
+          <div id="userNotifications"></div>
+        </div>
+      </section>
+
+      <!-- TAB: UTENTE — Fase 1 Conferimento -->
+      <section id="tab-conferisci" class="tab-panel">
+        <div class="card">
+          <h2>Fase 1 — Scheda DPP UE 2023/1669 (EPREL) &amp; Questionario (CU-04..CU-08)</h2>
+          <p class="muted">Inserisci l'URL QR ufficiale EPREL (es. <code>https://eprel.ec.europa.eu/qr/2600776</code>), scegli un preset oppure incolla il JSON/testo della Scheda informativa UE 2023/1669.</p>
+          <div class="form-grid">
+            <div class="form-row">
+              <label for="presetDpp">Preset EPREL (UE 2023/1669)</label>
+              <select id="presetDpp"></select>
+            </div>
+            <div class="form-row">
+              <label for="eprelUrlInput">URL QR EPREL / Numero registrazione</label>
+              <div style="display:flex;gap:8px">
+                <input id="eprelUrlInput" type="text" placeholder="https://eprel.ec.europa.eu/qr/2600776" style="flex:1" />
+                <button class="btn btn-cyan" type="button" id="btnResolveEprel">Risolvi QR</button>
+              </div>
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="qrPayload">Payload QR DPP (URL EPREL, JSON UE 2023/1669 o testo PDF)</label>
+            <textarea id="qrPayload" rows="4"></textarea>
+          </div>
+          <div class="actions" style="margin-bottom:14px">
+            <button class="btn btn-secondary" type="button" id="btnPreviewDpp">Anteprima Scheda UE 2023/1669</button>
+          </div>
+          <div id="dppPreviewBox" class="dpp-sheet hidden"></div>
+          <div class="form-grid">
+            <div class="form-row"><label for="qAccensione">Accensione</label><select id="qAccensione"><option value="SI">SI</option><option value="NO">NO</option></select></div>
+            <div class="form-row"><label for="qSchermo">Schermo</label><select id="qSchermo"><option value="INTEGRO">INTEGRO</option><option value="GRAFFIO_LIEVE">GRAFFIO_LIEVE</option><option value="INCRINATO">INCRINATO</option></select></div>
+            <div class="form-row"><label for="qBatteria">Batteria</label><select id="qBatteria"><option value="BUONO">BUONO</option><option value="USURATA">USURATA</option><option value="GONFIA">GONFIA</option></select></div>
+            <div class="form-row"><label for="qScheda">Scheda Madre</label><select id="qScheda"><option value="INTEGRO">INTEGRO</option><option value="DIFETTOSA">DIFETTOSA</option><option value="DANNEGGIATA">DANNEGGIATA</option></select></div>
+            <div class="form-row"><label for="qSensori">Sensori</label><select id="qSensori"><option value="OK">OK</option><option value="PARZIALI">PARZIALI</option><option value="NON_FUNZIONANTI">NON_FUNZIONANTI</option></select></div>
+          </div>
+          <div class="actions">
+            <button class="btn btn-primary" id="btnConferisci">Registra dispositivo &amp; genera UUID spedizione</button>
+          </div>
+          <div id="conferisciResult" class="result-box hidden"></div>
+        </div>
+
+        <div class="card">
+          <h3>Conferma spedizione e tracking (CU-08)</h3>
+          <div class="form-grid">
+            <div class="form-row"><label for="shipDeviceId">Dispositivo registrato</label><select id="shipDeviceId"></select></div>
+            <div class="form-row">
+              <label for="shipCarrier">Corriere</label>
+              <select id="shipCarrier"><option value="DHL">DHL</option><option value="UPS">UPS</option><option value="GLS">GLS</option><option value="BRT">BRT</option><option value="POSTE_ITALIANE">POSTE_ITALIANE</option><option value="FEDEX">FEDEX</option></select>
+            </div>
+            <div class="form-row"><label for="shipTracking">Codice Tracking</label><input id="shipTracking" type="text" value="DHL2G2BW2026IT" /></div>
+          </div>
+          <button class="btn btn-cyan" id="btnSpedisci">Conferma spedizione</button>
+        </div>
+      </section>
+
+      <!-- TAB: OPERATORE — Fasi 2-3 -->
+      <section id="tab-operatore" class="tab-panel">
+        <div class="card">
+          <h2>Processo Operativo (Fasi 2–3: Ricezione, Data Wiping, CV YOLOv8 &amp; Routing)</h2>
+          <div class="form-row">
+            <label for="opDeviceId">Seleziona dispositivo in lavorazione</label>
+            <select id="opDeviceId"></select>
+          </div>
+          <div id="opDeviceStatus" class="muted"></div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <h3>Fase 2 — Ricezione &amp; Data Wiping NIST SP 800-88</h3>
+            <div class="actions">
+              <button class="btn btn-secondary" id="btnRicezione">1. Conferma ricezione pacco</button>
+            </div>
+            <hr />
+            <div class="form-grid">
+              <div class="form-row"><label for="wipeDurata">Durata (min, max RNF-02 = 30)</label><input id="wipeDurata" type="number" value="18" min="1" max="120" /></div>
+              <div class="form-row"><label for="wipeBadSectors">Bad sectors NAND</label><input id="wipeBadSectors" type="number" value="0" min="0" max="50" /></div>
+            </div>
+            <label class="checkbox-row"><input id="wipeGuasto" type="checkbox" /> Simula guasto hardware (CU-09 2a)</label>
+            <label class="checkbox-row"><input id="wipeResidui" type="checkbox" /> Simula dati residui (CU-10 1a)</label>
+            <div class="actions">
+              <button class="btn btn-primary" id="btnWiping">2. Esegui Wiping &amp; Notarizza su Solana</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Fase 3 — Analisi CV YOLOv8/HITL &amp; Indice R</h3>
+            <div class="cv-mode-switch">
+              <button type="button" class="auth-tab active" id="btnCvModeUpload" data-cv-mode="UPLOAD">Carica immagini (6 componenti)</button>
+              <button type="button" class="auth-tab" id="btnCvModePreset" data-cv-mode="PRESET">Scenario demo (preset)</button>
+            </div>
+
+            <div id="cvUploadPanel">
+              <div id="cvDropZone" class="cv-dropzone" role="button" tabindex="0">
+                <strong>Trascina qui fino a 6 immagini oppure clicca per selezionarle</strong>
+                <div class="muted" style="margin-top:4px">PNG, JPEG, WebP, GIF, BMP · abbinamento automatico per nome file o ordine standard</div>
+              </div>
+              <input id="cvBulkInput" type="file" accept="image/*" multiple class="hidden" />
+
+              <div class="cv-upload-toolbar">
+                <span id="cvUploadCounter" class="badge badge-amber">0 / 6 immagini caricate</span>
+                <div class="actions" style="margin-top:0">
+                  <button type="button" class="btn btn-sm btn-secondary" id="btnSelectBulkImages">Seleziona immagini...</button>
+                  <button type="button" class="btn btn-sm btn-danger" id="btnClearCvUploads">Svuota tutte</button>
+                </div>
+              </div>
+
+              <div id="cvUploadGrid" class="cv-upload-grid"></div>
+
+              <label class="checkbox-row">
+                <input id="cvFillMissing" type="checkbox" />
+                Completa eventuali componenti senza foto con immagini demo integre (altrimenti richiede tutte e 6 le foto — CU-14)
+              </label>
+            </div>
+
+            <div id="cvPresetPanel" class="hidden">
+              <div class="form-row">
+                <label for="cvPreset">Scenario visivo (6 immagini PNG reali)</label>
+                <select id="cvPreset">
+                  <option value="USURA_LIEVE_LOOP_A">Usura lieve (Schermo lieve + Batteria media) → Loop A</option>
+                  <option value="DANNO_MEDIO_LOOP_B">Danni estesi su più moduli → Loop B</option>
+                  <option value="GRAVE_SCHEDA_MADRE">Scheda Madre critica (g ≥ 0.80 ⇒ R = 1.00) → Loop B</option>
+                </select>
+              </div>
+            </div>
+
+            <hr />
+            <label class="checkbox-row"><input id="hitlEnable" type="checkbox" /> Applica correzione HITL operatore</label>
+            <div class="form-grid">
+              <div class="form-row">
+                <label for="hitlComponente">Componente HITL</label>
+                <select id="hitlComponente">
+                  <option value="SCHERMO">SCHERMO</option>
+                  <option value="BATTERIA" selected>BATTERIA</option>
+                  <option value="SCHEDA_MADRE">SCHEDA_MADRE</option>
+                  <option value="SUB_BOARD">SUB_BOARD</option>
+                  <option value="FLEX">FLEX</option>
+                  <option value="PORTA_USB">PORTA_USB</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label for="hitlBatteria">Gravità HITL (0.00 - 1.00)</label>
+                <input id="hitlBatteria" type="number" step="0.05" min="0" max="1" value="0.20" />
+              </div>
+            </div>
+            <div class="actions">
+              <button class="btn btn-cyan" id="btnAnalizzaCV">3. Avvia Analisi CV, calcola R &amp; instrada</button>
+            </div>
+          </div>
+        </div>
+        <div id="cvOutput" class="card hidden"></div>
+      </section>
+
+      <!-- TAB: RICONDIZIONATORE LOOP A (CU-17) -->
+      <section id="tab-loop-a" class="tab-panel">
+        <div class="panel-header">
+          <div>
+            <h2>Laboratorio Ricondizionamento — Loop A (CU-17)</h2>
+            <p class="muted" style="margin:2px 0 0">Ispeziona i dispositivi instradati a Loop A (Classi A–C), verifica le immagini diagnostiche CV, i link ai ricambi UE 2023/1669 e registra le componenti sostituite su Solana.</p>
+          </div>
+          <button class="btn btn-secondary" onclick="refreshWorkspace()">Aggiorna coda</button>
+        </div>
+        <div id="loopAList"></div>
+      </section>
+
+      <!-- TAB: RICICLATORE LOOP B (CU-18) -->
+      <section id="tab-loop-b" class="tab-panel">
+        <div class="panel-header">
+          <div>
+            <h2>Impianto Recupero Materie Prime — Loop B (CU-18)</h2>
+            <p class="muted" style="margin:2px 0 0">Ispeziona i dispositivi instradati a Loop B (Classi D–E), registra le materie prime critiche estratte e certifica la chiusura del ciclo di vita su Solana.</p>
+          </div>
+          <button class="btn btn-secondary" onclick="refreshWorkspace()">Aggiorna coda</button>
+        </div>
+        <div id="loopBList"></div>
+      </section>
+
+      <!-- TAB: AMMINISTRATORE — Panoramica & Audit -->
+      <section id="tab-admin-overview" class="tab-panel">
+        <div class="panel-header">
+          <h2>Panoramica Globale &amp; Audit Sicurezza</h2>
+          <button class="btn btn-secondary" onclick="refreshWorkspace()">Aggiorna</button>
+        </div>
+        <div id="adminDevicesList" class="devices-grid"></div>
+        <div class="card" style="margin-top:18px">
+          <h3>Notifiche di sistema &amp; Alert RNF-02 / Esiti negativi</h3>
+          <div id="adminNotifications"></div>
+        </div>
+      </section>
+
+      <!-- TAB: AMMINISTRATORE — Gestione Ruoli & Utenti (CU-03) -->
+      <section id="tab-admin-users" class="tab-panel">
+        <div class="card">
+          <h3>Elenco completo account — Aggiorna ruolo RBAC on-chain (CU-03)</h3>
+          <p class="muted" style="margin-top:0">Ogni riga consente di modificare il ruolo dell'account corrispondente e firmare la transazione Ed25519 su Smart Contract Registration. Non è possibile rimuovere il ruolo all'unico <strong>AMMINISTRATORE</strong> attivo.</p>
+          <div id="usersTableWrap" style="overflow-x:auto"></div>
+        </div>
+
+        <div class="card">
+          <h3>Crea nuovo account operativo / utente / admin</h3>
+          <div class="form-grid">
+            <div class="form-row"><label for="newUserName">Username</label><input id="newUserName" type="text" placeholder="es. operatore2" /></div>
+            <div class="form-row"><label for="newUserEmail">Email</label><input id="newUserEmail" type="email" placeholder="op2@2good2bewasted.it" /></div>
+            <div class="form-row"><label for="newUserPwd">Password</label><input id="newUserPwd" type="password" value="password123" /></div>
+            <div class="form-row">
+              <label for="newUserRole">Ruolo assegnato</label>
+              <select id="newUserRole">
+                <option value="OPERATORE">OPERATORE</option>
+                <option value="RICONDIZIONATORE_LOOP_A">RICONDIZIONATORE_LOOP_A</option>
+                <option value="RICICLATORE_LOOP_B">RICICLATORE_LOOP_B</option>
+                <option value="UTENTE">UTENTE</option>
+                <option value="AMMINISTRATORE">AMMINISTRATORE</option>
+              </select>
+            </div>
+          </div>
+          <button class="btn btn-cyan" id="btnCreateUser">Registra account on-chain</button>
+        </div>
+      </section>
+
+      <!-- TAB: EXPLORER (Operatore / Amministratore) -->
+      <section id="tab-explorer" class="tab-panel">
+        <div class="two-col">
+          <div class="card">
+            <h3>Solana PDA Ledger (Ed25519 · 82 byte base)</h3>
+            <div id="solanaExplorer"></div>
+          </div>
+          <div class="card">
+            <h3>IPFS Content-Addressed Storage</h3>
+            <div id="ipfsExplorer"></div>
+          </div>
+        </div>
+        <div class="card">
+          <h3>PostgreSQL JSONB — Digital Product Passports (UE 2023/1669)</h3>
+          <div id="postgresExplorer"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODALE SCHEDA UE 2023/1669 -->
+  <div id="dppModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" onclick="closeDppModal()"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>Scheda informativa del prodotto — UE 2023/1669</h3>
+        <button class="btn btn-sm btn-secondary" onclick="closeDppModal()">Chiudi</button>
+      </div>
+      <div id="dppModalBody"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="app.js"></script>
+</body>
+</html>
