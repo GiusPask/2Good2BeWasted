@@ -1,0 +1,12 @@
+[package]
+name = "twogood2bewasted"
+version = "1.0.0"
+description = "Smart Contract Anchor Solana per tracciabilità RAEE, data wiping NIST SP 800-88 e Mixed-Loop"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "twogood2bewasted"
+
+[dependencies]
+anchor-lang = "0.30.1"

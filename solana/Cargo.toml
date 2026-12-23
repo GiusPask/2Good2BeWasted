@@ -1,0 +1,5 @@
+[workspace]
+members = [
+    "programs/twogood2bewasted"
+]
+resolver = "2"
