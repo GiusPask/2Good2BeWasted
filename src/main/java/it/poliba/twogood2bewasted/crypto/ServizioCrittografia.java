@@ -11,6 +11,7 @@ import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.SecureRandom;
 import java.security.Signature;
+import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Arrays;
 import java.util.Base64;
@@ -98,6 +99,19 @@ public class ServizioCrittografia {
             return KeyFactory.getInstance("Ed25519").generatePublic(new X509EncodedKeySpec(decoded));
         } catch (Exception e) {
             throw new IllegalArgumentException("Chiave pubblica Ed25519 non valida", e);
+        }
+    }
+
+    public String serializzaPrivateKeyPkcs8(PrivateKey privateKey) {
+        return Base64.getEncoder().encodeToString(privateKey.getEncoded());
+    }
+
+    public PrivateKey deserializzaPrivateKeyPkcs8(String pkcs8Base64) {
+        try {
+            byte[] decoded = Base64.getDecoder().decode(pkcs8Base64);
+            return KeyFactory.getInstance("Ed25519").generatePrivate(new PKCS8EncodedKeySpec(decoded));
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Chiave privata Ed25519 non valida", e);
         }
     }
 

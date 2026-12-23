@@ -25,9 +25,13 @@ import it.poliba.twogood2bewasted.storage.JsonUtil;
 import it.poliba.twogood2bewasted.storage.RepositoryIPFS;
 import it.poliba.twogood2bewasted.storage.RepositoryPostgreSQL;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPair;
+import java.security.PrivateKey;
+import java.security.PublicKey;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -63,19 +67,31 @@ public class WorkflowOrchestrator {
         this.scRegistration = new SmartContractRegistration(solanaLedger, crypto);
         this.scDataDestruction = new SmartContractDataDestruction(solanaLedger, crypto);
         this.scWasteManagement = new SmartContractWasteManagement(solanaLedger, crypto);
+        loadUsersFromDisk();
     }
 
     /**
-     * Inizializza gli account dimostrativi e 3 dispositivi di esempio (1 Loop A, 1 Loop B, 1 pronto per demo live).
+     * Inizializza gli account dimostrativi e 5 dispositivi di esempio solo se non già presenti.
+     * Preserva sempre gli account creati dall'utente e salvati su disco tra un riavvio e l'altro.
      */
     public void seedDemoData() {
-        if (!usersByUsername.isEmpty()) return;
+        if (usersByUsername.isEmpty()) {
+            registraAttore("utente", "utente@2good2bewasted.it", "password123", RuoloAttore.UTENTE);
+            registraAttore("operatore", "operatore@2good2bewasted.it", "password123", RuoloAttore.OPERATORE);
+            registraAttore("admin", "admin@2good2bewasted.it", "password123", RuoloAttore.AMMINISTRATORE);
+            registraAttore("ricondizionatore", "loopA@2good2bewasted.it", "password123", RuoloAttore.RICONDIZIONATORE_LOOP_A);
+            registraAttore("riciclatore", "loopB@2good2bewasted.it", "password123", RuoloAttore.RICICLATORE_LOOP_B);
+        }
 
-        Attore utente = registraAttore("utente", "utente@2good2bewasted.it", "password123", RuoloAttore.UTENTE);
-        Attore operatore = registraAttore("operatore", "operatore@2good2bewasted.it", "password123", RuoloAttore.OPERATORE);
-        registraAttore("admin", "admin@2good2bewasted.it", "password123", RuoloAttore.AMMINISTRATORE);
-        Attore ricond = registraAttore("ricondizionatore", "loopA@2good2bewasted.it", "password123", RuoloAttore.RICONDIZIONATORE_LOOP_A);
-        Attore ricicl = registraAttore("riciclatore", "loopB@2good2bewasted.it", "password123", RuoloAttore.RICICLATORE_LOOP_B);
+        if (!dispositivi.isEmpty()) return;
+
+        Attore utente = findDemoOrByRole("utente", RuoloAttore.UTENTE);
+        Attore operatore = findDemoOrByRole("operatore", RuoloAttore.OPERATORE);
+        Attore ricond = findDemoOrByRole("ricondizionatore", RuoloAttore.RICONDIZIONATORE_LOOP_A);
+        Attore ricicl = findDemoOrByRole("riciclatore", RuoloAttore.RICICLATORE_LOOP_B);
+        if (utente == null || operatore == null || ricond == null || ricicl == null) {
+            return;
+        }
 
         // Demo 1: Fairphone 5 (EPREL 2601105) -> Classe A -> Loop A -> COMPLETATO
         String qr1 = "https://eprel.ec.europa.eu/qr/2601105";
@@ -184,6 +200,7 @@ public class WorkflowOrchestrator {
         scRegistration.registraIdentita(attore, kp.getPrivate(), kp.getPublic());
         usersByUsername.put(key, attore);
         keyPairsByUsername.put(key, kp);
+        persistUsersToDisk();
         return attore;
     }
 
@@ -236,6 +253,7 @@ public class WorkflowOrchestrator {
                 target.getTimestampCreazione()
         );
         usersByUsername.put(target.getUsername().toLowerCase(), aggiornato);
+        persistUsersToDisk();
 
         aggiungiNotifica("AMMINISTRATORE", "INFO", "Aggiornamento ruolo RBAC on-chain",
                 "Il ruolo di " + target.getUsername() + " è stato aggiornato da " + ruoloPrecedente.name()
@@ -626,6 +644,117 @@ public class WorkflowOrchestrator {
                     .filter(n -> attore.getUsername().equalsIgnoreCase(n.destinatario())
                             || attore.getRuolo().name().equalsIgnoreCase(n.destinatario()))
                     .toList();
+        }
+    }
+
+    private Attore findDemoOrByRole(String preferredUsername, RuoloAttore ruolo) {
+        Attore pref = usersByUsername.get(preferredUsername.toLowerCase());
+        if (pref != null && pref.getRuolo() == ruolo && keyPairsByUsername.containsKey(preferredUsername.toLowerCase())) {
+            return pref;
+        }
+        return usersByUsername.values().stream()
+                .filter(a -> a.getRuolo() == ruolo && keyPairsByUsername.containsKey(a.getUsername().toLowerCase()))
+                .findFirst()
+                .orElse(null);
+    }
+
+    private Path getUsersFile() {
+        return dataDir.resolve("postgres_jsonb").resolve("attori.json");
+    }
+
+    private Path getKeystoreFile() {
+        return dataDir.resolve("wallets").resolve("ed25519_keystore.json");
+    }
+
+    private synchronized void persistUsersToDisk() {
+        if (dataDir == null) return;
+        try {
+            Path usersFile = getUsersFile();
+            Path keystoreFile = getKeystoreFile();
+            Files.createDirectories(usersFile.getParent());
+            Files.createDirectories(keystoreFile.getParent());
+
+            List<Map<String, Object>> rows = new ArrayList<>();
+            for (Attore a : listAttori()) {
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("idAttore", a.getIdAttore().toString());
+                m.put("username", a.getUsername());
+                m.put("email", a.getEmail());
+                m.put("ruolo", a.getRuolo().name());
+                m.put("publicKeySolana", a.getPublicKeySolana());
+                m.put("passwordHash", a.getPassword());
+                m.put("publicKeyX509Base64", a.getPublicKeyX509Base64());
+                m.put("timestampCreazione", a.getTimestampCreazione());
+                rows.add(m);
+            }
+            Map<String, Object> table = new LinkedHashMap<>();
+            table.put("table", "attori");
+            table.put("engine", "PostgreSQL 16 JSONB (storage locale)");
+            table.put("count", rows.size());
+            table.put("rows", rows);
+            Files.writeString(usersFile, JsonUtil.prettyPrint(table), StandardCharsets.UTF_8);
+
+            Map<String, Object> keys = new LinkedHashMap<>();
+            for (Map.Entry<String, KeyPair> e : keyPairsByUsername.entrySet()) {
+                Map<String, Object> k = new LinkedHashMap<>();
+                k.put("publicKeyX509", crypto.serializzaPublicKeyX509(e.getValue().getPublic()));
+                k.put("privateKeyPkcs8", crypto.serializzaPrivateKeyPkcs8(e.getValue().getPrivate()));
+                keys.put(e.getKey(), k);
+            }
+            Files.writeString(keystoreFile, JsonUtil.prettyPrint(keys), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IllegalStateException("Impossibile salvare gli account utente su disco", e);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private synchronized void loadUsersFromDisk() {
+        if (dataDir == null) return;
+        Path usersFile = getUsersFile();
+        Path keystoreFile = getKeystoreFile();
+        if (!Files.exists(usersFile)) return;
+        try {
+            if (Files.exists(keystoreFile)) {
+                Map<String, Object> keys = JsonUtil.parseObject(Files.readString(keystoreFile, StandardCharsets.UTF_8));
+                for (Map.Entry<String, Object> e : keys.entrySet()) {
+                    if (e.getValue() instanceof Map<?, ?> km) {
+                        Object pubB64 = km.get("publicKeyX509");
+                        Object privB64 = km.get("privateKeyPkcs8");
+                        if (pubB64 instanceof String ps && privB64 instanceof String pvs) {
+                            PublicKey pub = crypto.deserializzaPublicKeyX509(ps);
+                            PrivateKey priv = crypto.deserializzaPrivateKeyPkcs8(pvs);
+                            keyPairsByUsername.put(e.getKey().toLowerCase(), new KeyPair(pub, priv));
+                        }
+                    }
+                }
+            }
+
+            Map<String, Object> table = JsonUtil.parseObject(Files.readString(usersFile, StandardCharsets.UTF_8));
+            if (table.get("rows") instanceof List<?> list) {
+                for (Object item : list) {
+                    if (item instanceof Map<?, ?> m) {
+                        UUID id = UUID.fromString(String.valueOf(m.get("idAttore")));
+                        String username = String.valueOf(m.get("username"));
+                        String email = String.valueOf(m.get("email"));
+                        RuoloAttore ruolo = RuoloAttore.valueOf(String.valueOf(m.get("ruolo")));
+                        String pubBase58 = String.valueOf(m.get("publicKeySolana"));
+                        String pwdHash = String.valueOf(m.get("passwordHash"));
+                        String pubX509 = m.get("publicKeyX509Base64") != null ? String.valueOf(m.get("publicKeyX509Base64")) : null;
+                        long ts = m.get("timestampCreazione") instanceof Number n ? n.longValue() : System.currentTimeMillis();
+
+                        Attore attore = creaIstanzaAttorePerRuolo(id, username, email, ruolo, pubBase58, pwdHash, pubX509, ts);
+                        String key = username.toLowerCase();
+                        usersByUsername.put(key, attore);
+
+                        KeyPair kp = keyPairsByUsername.get(key);
+                        if (kp != null && scRegistration.getIdentitaOnChain(pubBase58) == null) {
+                            scRegistration.registraIdentita(attore, kp.getPrivate(), kp.getPublic());
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            throw new IllegalStateException("Errore caricamento account utente da disco", e);
         }
     }
 

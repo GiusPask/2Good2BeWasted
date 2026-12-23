@@ -484,11 +484,15 @@ public class ValidationTestSuite {
             return "Tutti i 5 scenari alternativi verificati con successo";
         });
 
-        runTest("E2E-05", "E2E", "Persistenza e ricarica su disco (PostgreSQL, IPFS, Solana)", "RF-03, RF-08, RF-12", () -> {
+        runTest("E2E-05", "E2E", "Persistenza e ricarica su disco (Account, PostgreSQL, IPFS, Solana)", "RF-01, RF-03, RF-08, RF-12", () -> {
             Path dir = tmpBase.resolve("e2e05");
             WorkflowOrchestrator orch1 = new WorkflowOrchestrator(dir);
             Attore u = orch1.registraAttore("persUser", "pers@test.it", "pass123", RuoloAttore.UTENTE);
             Attore o = orch1.registraAttore("persOp", "persOp@test.it", "pass123", RuoloAttore.OPERATORE);
+            Attore a = orch1.registraAttore("persAdmin", "persAdmin@test.it", "pass123", RuoloAttore.AMMINISTRATORE);
+            orch1.registraAttore("persPromosso", "persProm@test.it", "pass123", RuoloAttore.UTENTE);
+            orch1.aggiornaRuoloUtente(a, "persPromosso", RuoloAttore.OPERATORE);
+
             String qr = "{\"titolo\":\"Sony Xperia 1 V\",\"marca\":\"Sony\",\"modello\":\"XQ-DQ54\",\"annoProduzione\":2024,\"indiceUE\":3.80}";
             String q = "{\"accensione\":\"SI\",\"schermo\":\"INTEGRO\",\"batteria\":\"BUONO\",\"schedaMadre\":\"INTEGRO\",\"sensori\":\"OK\"}";
             DispositivoAndroid dev = orch1.conferisciDispositivo(u, qr, q);
@@ -506,7 +510,24 @@ public class ValidationTestSuite {
             byte[] certBytes = ipfs2.recuperaFile(c.getCidIPFSCertificato());
             PdaRecord pda = sc2.leggiCertificatoPDA(dev.getCodiceUnivoco().toString());
             assertTrue(crypto.verificaIntegritaByteByByte(crypto.calcolaHashSHA256(certBytes), pda.getCertHashSha256()), "Integrità post-riavvio fallita");
-            return "PostgreSQL JSONB, IPFS e Solana Ledger ricaricati con integrità 100%";
+
+            // Riavvio completo orchestratore: verifica persistenza account, login, ruolo aggiornato e keypair Ed25519
+            WorkflowOrchestrator orch2 = new WorkflowOrchestrator(dir);
+            assertTrue(orch2.listAttori().size() == 4, "Attesi 4 account persistiti dopo riavvio, trovati " + orch2.listAttori().size());
+            Attore u2 = orch2.autentica("persUser", "pass123");
+            Attore prom2 = orch2.autentica("persPromosso", "pass123");
+            assertTrue(prom2.getRuolo() == RuoloAttore.OPERATORE, "Ruolo promosso non persistito dopo riavvio");
+
+            // Verifica che il keypair Ed25519 ricaricato possa firmare una nuova transazione Solana
+            DispositivoAndroid dev2 = orch2.conferisciDispositivo(u2, qr, q);
+            CertificatoSanitizzazione c2 = orch2.eseguiDataWipingECertifica(prom2, dev2.getCodiceUnivoco(), 11, false, false, 0);
+            assertTrue(c2.getTxSignature() != null && !c2.getTxSignature().isBlank(), "Firma post-riavvio fallita");
+
+            // seedDemoData dopo riavvio non deve sovrascrivere o rimuovere gli account esistenti
+            orch2.seedDemoData();
+            assertTrue(orch2.getAttore("persUser") != null && orch2.getAttore("persPromosso") != null,
+                    "seedDemoData ha rimosso o sovrascritto account salvati");
+            return "Account (4), ruoli, keypair Ed25519, PostgreSQL JSONB, IPFS e Solana ricaricati al 100%";
         });
 
         runTest("E2E-06", "E2E", "Isolamento visibilità e azioni RBAC per tutti i 5 ruoli", "RF-01, RF-04, RF-13, CU-03", () -> {

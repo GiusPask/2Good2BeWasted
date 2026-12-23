@@ -1,15 +1,15 @@
 {
   "project": "2Good2BeWasted - Gruppo 64",
-  "timestamp": 1798024802481,
+  "timestamp": 1798025267919,
   "totalTests": 31,
   "passed": 31,
   "failed": 0,
   "passRatePercent": 100.0,
   "metrics": {
-    "rnf01_avgLatencyMs": 5.1,
-    "rnf01_p99LatencyMs": 8,
-    "rnf01_maxLatencyMs": 10,
-    "rnf01_throughputTps": 179.53,
+    "rnf01_avgLatencyMs": 5.75,
+    "rnf01_p99LatencyMs": 10,
+    "rnf01_maxLatencyMs": 11,
+    "rnf01_throughputTps": 161.03,
     "rnf03_tp": 15,
     "rnf03_fp": 0,
     "rnf03_tn": 15,
@@ -44,7 +44,7 @@
       "requirements": "RF-22, CU-08",
       "passed": true,
       "details": "Validazione vettori e regex tracking verificata",
-      "durationMs": 4
+      "durationMs": 5
     },
     {
       "id": "UT-04",
@@ -53,7 +53,7 @@
       "requirements": "RF-05, RNF-07",
       "passed": true,
       "details": "danno=0.30, salute=0.70, R=3.45 -> CLASSE_B -> LOOP_A",
-      "durationMs": 8
+      "durationMs": 9
     },
     {
       "id": "UT-05",
@@ -80,7 +80,7 @@
       "requirements": "CU-14",
       "passed": true,
       "details": "Rilevati correttamente sia ordine invertito che lista incompleta",
-      "durationMs": 6
+      "durationMs": 7
     },
     {
       "id": "UT-08",
@@ -98,7 +98,7 @@
       "requirements": "RNF-04",
       "passed": true,
       "details": "Verifica crittografica Ed25519 conforme",
-      "durationMs": 52
+      "durationMs": 47
     },
     {
       "id": "UT-10",
@@ -106,7 +106,7 @@
       "description": "Derivazione deterministica PDA Solana (Base58)",
       "requirements": "RNF-06",
       "passed": true,
-      "details": "PDA deterministico: 48bdTWX68byjiu...",
+      "details": "PDA deterministico: xo5iZpaaRU1zVW...",
       "durationMs": 0
     },
     {
@@ -125,7 +125,7 @@
       "requirements": "RF-01",
       "passed": true,
       "details": "PBKDF2 salato verificato con successo",
-      "durationMs": 80
+      "durationMs": 85
     },
     {
       "id": "UT-13",
@@ -134,7 +134,7 @@
       "requirements": "RF-02, RF-03, RNF-07",
       "passed": true,
       "details": "Tutti i 25 campi SM-F976B verificati | Indice UE dichiarato=2,78, calcolato=2,79 (Classe C)",
-      "durationMs": 14
+      "durationMs": 13
     },
     {
       "id": "UT-14",
@@ -143,7 +143,7 @@
       "requirements": "RF-02, RNF-07",
       "passed": true,
       "details": "Dispositivi non Android e indici UE contraffatti/incoerenti respinti",
-      "durationMs": 2
+      "durationMs": 1
     },
     {
       "id": "UT-15",
@@ -152,7 +152,7 @@
       "requirements": "RF-03, RF-04",
       "passed": true,
       "details": "Round-trip JSONB PostgreSQL di tutti i 25 campi EPREL verificato",
-      "durationMs": 16
+      "durationMs": 14
     },
     {
       "id": "E2E-01",
@@ -161,7 +161,7 @@
       "requirements": "RF-01..RF-22",
       "passed": true,
       "details": "R=4.18, CLASSE_B, stato=COMPLETATO, integrità=100%",
-      "durationMs": 418
+      "durationMs": 409
     },
     {
       "id": "E2E-02",
@@ -170,7 +170,7 @@
       "requirements": "RF-05..RF-19",
       "passed": true,
       "details": "R=1.00 (regola critica), CLASSE_E, LOOP_B, stato=COMPLETATO",
-      "durationMs": 215
+      "durationMs": 193
     },
     {
       "id": "E2E-03",
@@ -179,7 +179,7 @@
       "requirements": "RF-19, CU-20",
       "passed": true,
       "details": "Manomissione 1-bit rilevata correttamente: badge=DOCUMENTO ALTERATO — Verifica Fallita!",
-      "durationMs": 29
+      "durationMs": 47
     },
     {
       "id": "E2E-04",
@@ -188,16 +188,16 @@
       "requirements": "CU-03, CU-09, CU-10, CU-17",
       "passed": true,
       "details": "Tutti i 5 scenari alternativi verificati con successo",
-      "durationMs": 183
+      "durationMs": 191
     },
     {
       "id": "E2E-05",
       "category": "E2E",
-      "description": "Persistenza e ricarica su disco (PostgreSQL, IPFS, Solana)",
-      "requirements": "RF-03, RF-08, RF-12",
+      "description": "Persistenza e ricarica su disco (Account, PostgreSQL, IPFS, Solana)",
+      "requirements": "RF-01, RF-03, RF-08, RF-12",
       "passed": true,
-      "details": "PostgreSQL JSONB, IPFS e Solana Ledger ricaricati con integrità 100%",
-      "durationMs": 50
+      "details": "Account (4), ruoli, keypair Ed25519, PostgreSQL JSONB, IPFS e Solana ricaricati al 100%",
+      "durationMs": 104
     },
     {
       "id": "E2E-06",
@@ -206,7 +206,7 @@
       "requirements": "RF-01, RF-04, RF-13, CU-03",
       "passed": true,
       "details": "Isolamento OK: Admin=5, Utente2=0 altrui, LoopA=2, LoopB=2, notifiche U1=2 / U2=1",
-      "durationMs": 644
+      "durationMs": 685
     },
     {
       "id": "E2E-07",
@@ -215,7 +215,7 @@
       "requirements": "RF-01, RF-16, CU-03",
       "passed": true,
       "details": "Promozioni dinamiche UTENTE -> LOOP_A -> LOOP_B -> ADMIN e declassamento ex-admin verificati",
-      "durationMs": 426
+      "durationMs": 439
     },
     {
       "id": "E2E-08",
@@ -224,7 +224,7 @@
       "requirements": "RF-07, RF-08, CU-12, CU-14",
       "passed": true,
       "details": "Upload 400 su incompleto, 200 su mix JPEG/PNG con MIME e byte identici, 200 su parziale con fillMissing",
-      "durationMs": 601
+      "durationMs": 589
     },
     {
       "id": "E2E-09",
@@ -233,7 +233,7 @@
       "requirements": "RF-04, RF-13, CU-15",
       "passed": true,
       "details": "IPFS=32 oggetti (img+cert HTTP 200), PG/Solana OK per op/admin, 403 su utente/loopA/loopB",
-      "durationMs": 487
+      "durationMs": 496
     },
     {
       "id": "RNF-01",
@@ -241,8 +241,8 @@
       "description": "Prestazioni Solana: 100 transazioni firmate con latenza < 2000 ms",
       "requirements": "RNF-01",
       "passed": true,
-      "details": "100 tx: media=5,10 ms, p99=8 ms, max=10 ms, throughput=179,5 tx/s (< 2000 ms)",
-      "durationMs": 562
+      "details": "100 tx: media=5,75 ms, p99=10 ms, max=11 ms, throughput=161,0 tx/s (< 2000 ms)",
+      "durationMs": 625
     },
     {
       "id": "RNF-02",
@@ -251,7 +251,7 @@
       "requirements": "RNF-02, CU-09 3a",
       "passed": true,
       "details": "28 min conforme; 42 min segnalato automaticamente ad AMMINISTRATORE",
-      "durationMs": 36
+      "durationMs": 50
     },
     {
       "id": "RNF-03",
@@ -260,7 +260,7 @@
       "requirements": "RNF-03, RF-07",
       "passed": true,
       "details": "TP=15 FP=0 TN=15 FN=0 | FPR=0,0% (<=10%), Precision=100,0%, Recall=100,0%",
-      "durationMs": 242
+      "durationMs": 303
     },
     {
       "id": "RNF-04",
@@ -278,7 +278,7 @@
       "requirements": "RNF-05",
       "passed": true,
       "details": "Audit completato: 0 occorrenze di email, username o password su Solana e IPFS",
-      "durationMs": 27
+      "durationMs": 32
     },
     {
       "id": "RNF-06",
@@ -296,7 +296,7 @@
       "requirements": "RNF-07",
       "passed": true,
       "details": "Indice R sempre in [1.00, 5.00] e strettamente non crescente rispetto al danno",
-      "durationMs": 1
+      "durationMs": 0
     }
   ]
 }
