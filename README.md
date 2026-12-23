@@ -82,8 +82,4 @@ main (stabile / release)
   git merge --no-ff feature/pascoschi
   git push origin dev
   ```
-- **Attivare l'hook di protezione locale su `main`** (dopo un nuovo clone):
-  ```powershell
-  git config core.hooksPath .githooks
-  ```
 - **Protezione lato GitHub (consigliata)**: in *Settings → Branches → Add branch protection rule* per `main`, abilitare *Require a pull request before merging* e *Do not allow bypassing the above settings*.
