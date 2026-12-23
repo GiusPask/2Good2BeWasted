@@ -710,6 +710,111 @@ public class ValidationTestSuite {
                 server.stop();
             }
         });
+
+        runTest("E2E-09", "E2E", "Visualizzazione globale database IPFS/PG/Solana e RBAC GET /api/explorer/ipfs/{cid}", "RF-04, RF-13, CU-15", () -> {
+            WorkflowOrchestrator orch = new WorkflowOrchestrator(tmpBase.resolve("e2e09"));
+            orch.seedDemoData();
+            WebServer server = new WebServer(orch, Path.of("web"), 18091);
+            server.start();
+            try {
+                HttpClient client = HttpClient.newHttpClient();
+                String baseUrl = "http://127.0.0.1:18091";
+
+                java.util.function.Function<String, String> login = (user) -> {
+                    try {
+                        HttpResponse<String> r = client.send(
+                                HttpRequest.newBuilder(URI.create(baseUrl + "/api/auth/login"))
+                                        .header("Content-Type", "application/json")
+                                        .POST(HttpRequest.BodyPublishers.ofString("{\"username\":\"" + user + "\",\"password\":\"password123\"}"))
+                                        .build(),
+                                HttpResponse.BodyHandlers.ofString());
+                        assertTrue(r.statusCode() == 200, "Login fallito per " + user);
+                        return String.valueOf(JsonUtil.parseObject(r.body()).get("token"));
+                    } catch (Exception e) {
+                        throw new RuntimeException(e);
+                    }
+                };
+
+                String tokOp = login.apply("operatore");
+                String tokAdmin = login.apply("admin");
+                String tokUtente = login.apply("utente");
+                String tokLoopA = login.apply("ricondizionatore");
+                String tokLoopB = login.apply("riciclatore");
+
+                // 1) Lista IPFS completa e arricchita per OPERATORE e ADMIN
+                HttpResponse<String> listRes = client.send(
+                        HttpRequest.newBuilder(URI.create(baseUrl + "/api/explorer/ipfs"))
+                                .header("Authorization", "Bearer " + tokOp).GET().build(),
+                        HttpResponse.BodyHandlers.ofString());
+                assertTrue(listRes.statusCode() == 200, "OPERATORE GET /api/explorer/ipfs -> " + listRes.statusCode());
+                @SuppressWarnings("unchecked")
+                List<Object> items = (List<Object>) JsonUtil.parse(listRes.body());
+                assertTrue(items.size() > 10, "Attesi oggetti IPFS multipli dai dati demo, trovati " + items.size());
+
+                String imgCid = null;
+                String certCid = null;
+                boolean hasEnrichedModel = false;
+                for (Object it : items) {
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> m = (Map<String, Object>) it;
+                    assertTrue(m.get("categoria") != null, "Campo categoria mancante in metadata IPFS");
+                    if (m.get("dispositivoModello") != null) hasEnrichedModel = true;
+                    if (imgCid == null && "IMMAGINE".equals(m.get("categoria"))) imgCid = String.valueOf(m.get("cid"));
+                    if (certCid == null && "CERTIFICATO".equals(m.get("categoria"))) certCid = String.valueOf(m.get("cid"));
+                }
+                assertTrue(imgCid != null && certCid != null && hasEnrichedModel, "Mancano immagine, certificato o arricchimento modello");
+
+                // 2) Download immagine e certificato per OPERATORE e ADMIN
+                HttpResponse<byte[]> imgRes = client.send(
+                        HttpRequest.newBuilder(URI.create(baseUrl + "/api/explorer/ipfs/" + imgCid))
+                                .header("Authorization", "Bearer " + tokAdmin).GET().build(),
+                        HttpResponse.BodyHandlers.ofByteArray());
+                assertTrue(imgRes.statusCode() == 200 && imgRes.body().length > 0, "ADMIN GET immagine IPFS fallito");
+                assertTrue(imgRes.headers().firstValue("Content-Type").orElse("").startsWith("image/"),
+                        "Content-Type immagine errato: " + imgRes.headers().firstValue("Content-Type").orElse(""));
+
+                HttpResponse<String> certRes = client.send(
+                        HttpRequest.newBuilder(URI.create(baseUrl + "/api/explorer/ipfs/" + certCid))
+                                .header("Authorization", "Bearer " + tokOp).GET().build(),
+                        HttpResponse.BodyHandlers.ofString());
+                assertTrue(certRes.statusCode() == 200, "OPERATORE GET certificato IPFS fallito");
+                assertTrue(certRes.headers().firstValue("Content-Type").orElse("").startsWith("application/json"),
+                        "Content-Type certificato errato");
+                assertTrue(certRes.body().contains("NIST SP 800-88") && !certRes.body().contains("@2good2bewasted.it"),
+                        "Certificato IPFS non valido o contiene PII");
+
+                // 3) PostgreSQL e Solana OK per OPERATORE e ADMIN
+                for (String tok : List.of(tokOp, tokAdmin)) {
+                    HttpResponse<String> pgR = client.send(
+                            HttpRequest.newBuilder(URI.create(baseUrl + "/api/explorer/postgres"))
+                                    .header("Authorization", "Bearer " + tok).GET().build(),
+                            HttpResponse.BodyHandlers.ofString());
+                    HttpResponse<String> solR = client.send(
+                            HttpRequest.newBuilder(URI.create(baseUrl + "/api/explorer/solana"))
+                                    .header("Authorization", "Bearer " + tok).GET().build(),
+                            HttpResponse.BodyHandlers.ofString());
+                    assertTrue(pgR.statusCode() == 200 && solR.statusCode() == 200, "Explorer PG/Solana negato a ruolo autorizzato");
+                }
+
+                // 4) RBAC: UTENTE, LOOP_A, LOOP_B bloccati con HTTP 403
+                for (String deniedTok : List.of(tokUtente, tokLoopA, tokLoopB)) {
+                    HttpResponse<String> d1 = client.send(
+                            HttpRequest.newBuilder(URI.create(baseUrl + "/api/explorer/ipfs/" + imgCid))
+                                    .header("Authorization", "Bearer " + deniedTok).GET().build(),
+                            HttpResponse.BodyHandlers.ofString());
+                    HttpResponse<String> d2 = client.send(
+                            HttpRequest.newBuilder(URI.create(baseUrl + "/api/explorer/postgres"))
+                                    .header("Authorization", "Bearer " + deniedTok).GET().build(),
+                            HttpResponse.BodyHandlers.ofString());
+                    assertTrue(d1.statusCode() == 403 && d2.statusCode() == 403,
+                            "Ruolo non autorizzato doveva ricevere 403 su explorer, ottenuto " + d1.statusCode() + "/" + d2.statusCode());
+                }
+
+                return String.format("IPFS=%d oggetti (img+cert HTTP 200), PG/Solana OK per op/admin, 403 su utente/loopA/loopB", items.size());
+            } finally {
+                server.stop();
+            }
+        });
     }
 
     // ==================== TEST REQUISITI NON FUNZIONALI (RNF-01..RNF-07) ====================

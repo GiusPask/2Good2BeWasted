@@ -856,39 +856,213 @@ async function loadExplorers() {
     api("/api/explorer/ipfs"),
     api("/api/explorer/postgres"),
   ]);
+  state.explorer = { solana, ipfs, postgres: pg };
+  if (!state.explorerDbFilter) state.explorerDbFilter = "ALL";
+  renderExplorerViews();
+}
+
+function ipfsObjectUrl(cid, download = false) {
+  const dl = download ? "&download=1" : "";
+  return `/api/explorer/ipfs/${encodeURIComponent(cid)}?token=${encodeURIComponent(state.token)}${dl}`;
+}
+
+function formatCatBadge(cat) {
+  if (cat === "IMMAGINE") return `<span class="badge badge-cyan">IMMAGINE</span>`;
+  if (cat === "CERTIFICATO") return `<span class="badge badge-green">CERTIFICATO</span>`;
+  if (cat === "BUNDLE_CV") return `<span class="badge badge-amber">BUNDLE_CV</span>`;
+  return `<span class="badge badge-cyan">${esc(cat || "DATI")}</span>`;
+}
+
+function matchesQuery(q, ...values) {
+  if (!q) return true;
+  return values.some((v) => v != null && String(v).toLowerCase().includes(q));
+}
+
+function renderExplorerViews() {
+  if (!state.explorer) return;
+  const { solana, ipfs, postgres } = state.explorer;
+  const q = ($("dbSearchInput")?.value || "").trim().toLowerCase();
+  const dbFilter = state.explorerDbFilter || "ALL";
+  const ipfsCat = $("ipfsCategoryFilter")?.value || "ALL";
+  const pgClass = $("pgClassFilter")?.value || "ALL";
+
+  $("cardExplorerIpfs").classList.toggle("hidden", dbFilter !== "ALL" && dbFilter !== "IPFS");
+  $("cardExplorerPostgres").classList.toggle("hidden", dbFilter !== "ALL" && dbFilter !== "POSTGRES");
+  $("cardExplorerSolana").classList.toggle("hidden", dbFilter !== "ALL" && dbFilter !== "SOLANA");
+
+  // 1) IPFS completo filtrato
+  const ipfsRows = (ipfs || []).filter((o) => {
+    if (ipfsCat !== "ALL" && o.categoria !== ipfsCat) return false;
+    return matchesQuery(q, o.cid, o.mimeType, o.categoria, o.dispositivoModello, o.componente, o.etichetta, o.codiceUnivoco, o.sha256Current);
+  });
+  $("ipfsExplorer").innerHTML = ipfsRows.length ? `
+    <div class="muted">Visualizzati <strong>${ipfsRows.length}</strong> su <strong>${ipfs.length}</strong> oggetti totali.</div>
+    <div class="db-scroll">
+      <table class="table">
+        <thead><tr><th>Anteprima</th><th>Categoria</th><th>Dispositivo / Contenuto</th><th>CID</th><th>MIME</th><th>Size</th><th>Azioni</th></tr></thead>
+        <tbody>${ipfsRows.map((o) => `
+          <tr>
+            <td>${o.categoria === "IMMAGINE"
+              ? `<img class="ipfs-thumb" src="${ipfsObjectUrl(o.cid)}" alt="${esc(o.etichetta || o.cid)}" onclick="openIpfsViewer('${esc(o.cid)}')" />`
+              : `<span class="mono muted">${o.categoria === "CERTIFICATO" ? "JSON" : "BUNDLE"}</span>`}</td>
+            <td>${formatCatBadge(o.categoria)}</td>
+            <td>
+              <strong>${esc(o.dispositivoModello || "—")}</strong>
+              <div class="muted" style="font-size:11px">${esc(o.etichetta || o.componente || "")}</div>
+            </td>
+            <td class="mono" title="${esc(o.cid)}">${esc(o.cid.slice(0, 16))}…</td>
+            <td class="mono">${esc(o.mimeType)}</td>
+            <td>${formatBytes(o.sizeBytes)}</td>
+            <td style="white-space:nowrap">
+              <button class="btn btn-sm btn-cyan" onclick="openIpfsViewer('${esc(o.cid)}')">Visualizza</button>
+              <a class="btn btn-sm btn-secondary" style="text-decoration:none" href="${ipfsObjectUrl(o.cid, true)}">Scarica</a>
+            </td>
+          </tr>`).join("")}
+        </tbody>
+      </table>
+    </div>
+  ` : `<div class="muted">Nessun oggetto IPFS corrisponde ai filtri.</div>`;
+
+  // 2) PostgreSQL JSONB completo filtrato
+  const pgRows = (postgres || []).filter((r) => {
+    if (pgClass !== "ALL" && (r.classeRiparabilitaUE || "").toUpperCase() !== pgClass) return false;
+    return matchesQuery(q, r.uuid, r.numeroRegistrazioneEPREL, r.marchio, r.marca, r.identificativoModello, r.modello, r.titolo, r.classeEfficienzaEnergetica, r.classeRiparabilitaUE, r.fornitoreNome, r.gradoProtezioneIP);
+  });
+  $("postgresExplorer").innerHTML = pgRows.length ? `
+    <div class="muted">Visualizzati <strong>${pgRows.length}</strong> su <strong>${postgres.length}</strong> passaporti DPP totali.</div>
+    <div class="db-scroll">
+      <table class="table">
+        <thead><tr><th>EPREL</th><th>Marchio / Modello</th><th>OS</th><th>Energ.</th><th>Rip. UE</th><th>Indice UE (S_DD / S_F / S_T / S_SP / S_SU / S_RI)</th><th>Azioni</th></tr></thead>
+        <tbody>${pgRows.map((r) => `
+          <tr>
+            <td class="mono">${esc(r.numeroRegistrazioneEPREL || "—")}</td>
+            <td><strong>${esc(r.marchio || r.marca)}</strong> ${esc(r.identificativoModello || r.modello)}<div class="mono" style="font-size:10px">${esc((r.uuid || "").slice(0, 13))}…</div></td>
+            <td>${esc(r.sistemaOperativo || "Android")}</td>
+            <td><span class="badge badge-green">${esc(r.classeEfficienzaEnergetica || "—")}</span></td>
+            <td><span class="badge badge-cyan">${esc(r.classeRiparabilitaUE || "—")}</span></td>
+            <td class="mono"><strong>${fmtNumIt(r.indiceUE)}</strong> (${fmtNumIt(r.punteggioProfonditaSmontaggio)} / ${fmtNumIt(r.punteggioElementiFissaggio)} / ${fmtNumIt(r.punteggioTipoAttrezzi)} / ${fmtNumIt(r.punteggioPezziRicambio)} / ${fmtNumIt(r.punteggioAggiornamentiSoftware)} / ${fmtNumIt(r.punteggioInfoRiparazione)})</td>
+            <td><button class="btn btn-sm btn-secondary" onclick="openDppRecordModal('${esc(r.uuid)}')">Scheda UE</button></td>
+          </tr>`).join("")}
+        </tbody>
+      </table>
+    </div>
+  ` : `<div class="muted">Nessun DPP PostgreSQL corrisponde ai filtri.</div>`;
+
+  // 3) Solana PDA + Transazioni completi filtrati
+  const allPdas = solana.devicePdas || [];
+  const pdaRows = allPdas.filter((p) => matchesQuery(q, p.pdaAddress, p.deviceSerialHash, p.lifecycleState, p.classeAssegnata, p.percorso, p.ipfsCertCid, p.ipfsImgCid, p.authorityPubkey, p.lastTxSignature));
+  const allTxs = solana.transactions || [];
+  const txRows = allTxs.filter((t) => matchesQuery(q, t.slot, t.instruction, t.programId, t.pdaAddress, t.signerPubkey, t.signature, t.payloadDigestSha256, t.status));
+
   $("solanaExplorer").innerHTML = `
-    <div class="muted">Slot: <strong>${solana.currentSlot}</strong> · PDA Dispositivi: <strong>${solana.totalDevicePdas}</strong> · Tx: <strong>${solana.totalTransactions}</strong></div>
-    <table class="table">
-      <thead><tr><th>Slot</th><th>Istruzione</th><th>Latenza</th><th>PDA</th></tr></thead>
-      <tbody>${(solana.transactions || []).slice(0, 12).map((t) => `
-        <tr><td>${t.slot}</td><td>${esc(t.instruction)}</td><td>${t.latencyMs} ms</td><td class="mono">${esc((t.pdaAddress || "").slice(0, 14))}…</td></tr>`).join("")}
-      </tbody>
-    </table>
+    <div class="muted">Slot: <strong>${solana.currentSlot}</strong> · PDA Dispositivi: <strong>${pdaRows.length}/${allPdas.length}</strong> · Transazioni: <strong>${txRows.length}/${allTxs.length}</strong></div>
+    <h4 style="margin:12px 0 4px;font-size:13px">PDA Dispositivi (82 byte base)</h4>
+    ${pdaRows.length ? `
+    <div class="db-scroll" style="max-height:240px">
+      <table class="table">
+        <thead><tr><th>PDA</th><th>Stato</th><th>Indice R / Classe</th><th>Percorso</th><th>CID Certificato</th><th>CID Bundle CV</th></tr></thead>
+        <tbody>${pdaRows.map((p) => `
+          <tr>
+            <td class="mono" title="${esc(p.pdaAddress)}">${esc((p.pdaAddress || "").slice(0, 14))}…</td>
+            <td>${p.lifecycleState ? fmtStateBadge(p.lifecycleState) : "—"}</td>
+            <td class="mono">${p.rrrRatingIndex ? fmtNumIt(p.rrrRatingIndex) : "—"} ${esc(p.classeAssegnata || "")}</td>
+            <td>${esc(p.percorso || "—")}</td>
+            <td>${p.ipfsCertCid ? `<button class="cid-link" onclick="openIpfsViewer('${esc(p.ipfsCertCid)}')">${esc(p.ipfsCertCid.slice(0, 14))}…</button>` : "—"}</td>
+            <td>${p.ipfsImgCid ? `<button class="cid-link" onclick="openIpfsViewer('${esc(p.ipfsImgCid)}')">${esc(p.ipfsImgCid.slice(0, 14))}…</button>` : "—"}</td>
+          </tr>`).join("")}
+        </tbody>
+      </table>
+    </div>` : `<div class="muted">Nessun PDA corrisponde ai filtri.</div>`}
+
+    <h4 style="margin:14px 0 4px;font-size:13px">Registro Transazioni Firmate Ed25519</h4>
+    ${txRows.length ? `
+    <div class="db-scroll" style="max-height:300px">
+      <table class="table">
+        <thead><tr><th>Slot</th><th>Istruzione</th><th>Latenza</th><th>PDA</th><th>Firma Ed25519</th><th>Digest SHA-256</th></tr></thead>
+        <tbody>${txRows.map((t) => `
+          <tr>
+            <td>${t.slot}</td>
+            <td><strong>${esc(t.instruction)}</strong></td>
+            <td>${t.latencyMs} ms</td>
+            <td class="mono" title="${esc(t.pdaAddress)}">${esc((t.pdaAddress || "").slice(0, 14))}…</td>
+            <td class="mono" title="${esc(t.signature)}">${esc((t.signature || "").slice(0, 14))}…</td>
+            <td class="mono" title="${esc(t.payloadDigestSha256)}">${esc((t.payloadDigestSha256 || "").slice(0, 14))}…</td>
+          </tr>`).join("")}
+        </tbody>
+      </table>
+    </div>` : `<div class="muted">Nessuna transazione corrisponde ai filtri.</div>`}
   `;
-  $("ipfsExplorer").innerHTML = `
-    <div class="muted">Oggetti archiviati: <strong>${ipfs.length}</strong></div>
-    <table class="table">
-      <thead><tr><th>CID</th><th>Tipo</th><th>Size</th></tr></thead>
-      <tbody>${ipfs.slice(0, 14).map((o) => `
-        <tr><td class="mono">${esc(o.cid.slice(0, 18))}…</td><td>${esc(o.mimeType)}</td><td>${o.sizeBytes} B</td></tr>`).join("")}
-      </tbody>
-    </table>
+
+  $("dbSearchStats").innerHTML = `Risultati totali: <strong>${ipfsRows.length}</strong> IPFS · <strong>${pgRows.length}</strong> PostgreSQL · <strong>${pdaRows.length}</strong> PDA / <strong>${txRows.length}</strong> Tx Solana`;
+}
+
+async function openIpfsViewer(cid) {
+  const meta = (state.explorer?.ipfs || []).find((o) => o.cid === cid) || { cid, mimeType: "", categoria: "DATI" };
+  $("ipfsModalTitle").textContent = meta.etichetta ? `${meta.etichetta} — ${meta.dispositivoModello || ""}` : `Oggetto IPFS (${meta.categoria || "DATI"})`;
+  const body = $("ipfsModalBody");
+  body.innerHTML = `<div class="muted">Caricamento oggetto <span class="mono">${esc(cid)}</span>…</div>`;
+  $("ipfsModal").classList.remove("hidden");
+
+  const metaHtml = `
+    <div class="meta-grid" style="margin-bottom:10px">
+      <div class="meta-box"><span class="meta-k">CID</span><span class="meta-v mono">${esc(cid)}</span></div>
+      <div class="meta-box"><span class="meta-k">Categoria / MIME</span><span class="meta-v">${esc(meta.categoria || "—")} · ${esc(meta.mimeType || "—")}</span></div>
+      <div class="meta-box"><span class="meta-k">Dispositivo</span><span class="meta-v">${esc(meta.dispositivoModello || "—")} ${meta.componente ? `(${esc(meta.componente)})` : ""}</span></div>
+      <div class="meta-box"><span class="meta-k">SHA-256 attuale</span><span class="meta-v mono">${esc(meta.sha256Current || "—")}</span></div>
+    </div>
+    <div class="actions" style="margin-bottom:10px">
+      <a class="btn btn-sm btn-primary" style="text-decoration:none" href="${ipfsObjectUrl(cid, true)}">Scarica file</a>
+    </div>
   `;
-  $("postgresExplorer").innerHTML = `
-    <table class="table">
-      <thead><tr><th>EPREL</th><th>Marchio / Modello</th><th>OS</th><th>Energ.</th><th>Rip. UE</th><th>Indice UE (S_DD / S_F / S_T / S_SP / S_SU / S_RI)</th></tr></thead>
-      <tbody>${pg.map((r) => `
-        <tr>
-          <td class="mono">${esc(r.numeroRegistrazioneEPREL || "—")}</td>
-          <td><strong>${esc(r.marchio || r.marca)}</strong> ${esc(r.identificativoModello || r.modello)}</td>
-          <td>${esc(r.sistemaOperativo || "Android")}</td>
-          <td><span class="badge badge-green">${esc(r.classeEfficienzaEnergetica || "—")}</span></td>
-          <td><span class="badge badge-cyan">${esc(r.classeRiparabilitaUE || "—")}</span></td>
-          <td class="mono"><strong>${fmtNumIt(r.indiceUE)}</strong> (${fmtNumIt(r.punteggioProfonditaSmontaggio)} / ${fmtNumIt(r.punteggioElementiFissaggio)} / ${fmtNumIt(r.punteggioTipoAttrezzi)} / ${fmtNumIt(r.punteggioPezziRicambio)} / ${fmtNumIt(r.punteggioAggiornamentiSoftware)} / ${fmtNumIt(r.punteggioInfoRiparazione)})</td>
-        </tr>`).join("")}
-      </tbody>
-    </table>
-  `;
+
+  if ((meta.mimeType || "").startsWith("image/") || meta.categoria === "IMMAGINE") {
+    body.innerHTML = `${metaHtml}<img class="ipfs-preview-img" src="${ipfsObjectUrl(cid)}" alt="${esc(cid)}" />`;
+    return;
+  }
+
+  try {
+    const res = await fetch(ipfsObjectUrl(cid), { headers: { Authorization: `Bearer ${state.token}` } });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const ct = res.headers.get("Content-Type") || "";
+    if (ct.startsWith("image/")) {
+      body.innerHTML = `${metaHtml}<img class="ipfs-preview-img" src="${ipfsObjectUrl(cid)}" alt="${esc(cid)}" />`;
+      return;
+    }
+    const text = await res.text();
+    let pretty = text;
+    let bundleThumbs = "";
+    try {
+      const obj = JSON.parse(text);
+      if (Array.isArray(obj.itemCids) && Array.isArray(obj.componenti)) {
+        bundleThumbs = `
+          <div class="dpp-section-title">Immagini incluse nel bundle (${obj.itemCids.length})</div>
+          <div class="img-grid" style="margin-bottom:12px">
+            ${obj.itemCids.map((ic, idx) => `
+              <div class="img-card" style="cursor:pointer" onclick="openIpfsViewer('${esc(ic)}')">
+                <img src="${ipfsObjectUrl(ic)}" alt="${esc(obj.componenti[idx] || ic)}" />
+                <div class="cap"><strong>${esc(obj.componenti[idx] || "Componente")}</strong><div class="mono">${esc(ic.slice(0, 12))}…</div></div>
+              </div>`).join("")}
+          </div>`;
+      }
+      const printable = Object.assign({}, obj);
+      if (Array.isArray(printable.imagesBase64)) {
+        printable.imagesBase64 = printable.imagesBase64.map((s) => `<base64 ${s.length} char>`);
+      }
+      pretty = JSON.stringify(printable, null, 2);
+    } catch {}
+    body.innerHTML = `${metaHtml}${bundleThumbs}<pre class="json-pre">${esc(pretty)}</pre>`;
+  } catch (e) {
+    body.innerHTML = `${metaHtml}<div class="verify-box verify-fail">Errore caricamento oggetto IPFS: ${esc(e.message)}</div>`;
+  }
+}
+
+function closeIpfsModal() { $("ipfsModal").classList.add("hidden"); }
+
+function openDppRecordModal(uuid) {
+  const row = (state.explorer?.postgres || []).find((r) => r.uuid === uuid);
+  if (!row) return;
+  $("dppModalBody").innerHTML = renderDppSheetHtml(row);
+  $("dppModal").classList.remove("hidden");
 }
 
 function renderDppSheetHtml(dpp) {
@@ -1249,6 +1423,27 @@ $("btnCreateUser").addEventListener("click", async () => {
     $("newUserEmail").value = "";
     await loadAdminUsers();
   } catch (e) { showToast(e.message, true); }
+});
+
+// ---- EVENTI EXPLORER GLOBALE DATABASE ----
+$("dbSearchInput")?.addEventListener("input", renderExplorerViews);
+$("ipfsCategoryFilter")?.addEventListener("change", renderExplorerViews);
+$("pgClassFilter")?.addEventListener("change", renderExplorerViews);
+$("btnExplorerRefresh")?.addEventListener("click", loadExplorers);
+$("btnExplorerClear")?.addEventListener("click", () => {
+  $("dbSearchInput").value = "";
+  $("ipfsCategoryFilter").value = "ALL";
+  $("pgClassFilter").value = "ALL";
+  state.explorerDbFilter = "ALL";
+  document.querySelectorAll("#dbFilterPills .db-pill").forEach((b) => b.classList.toggle("active", b.dataset.db === "ALL"));
+  renderExplorerViews();
+});
+document.querySelectorAll("#dbFilterPills .db-pill").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    state.explorerDbFilter = btn.dataset.db;
+    document.querySelectorAll("#dbFilterPills .db-pill").forEach((b) => b.classList.toggle("active", b === btn));
+    renderExplorerViews();
+  });
 });
 
 // ---- BOOTSTRAP SESSIONE ----

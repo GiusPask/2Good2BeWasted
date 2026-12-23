@@ -292,7 +292,35 @@ public class WebServer {
             }
             if (path.equals("/api/explorer/ipfs") && method.equals("GET")) {
                 requireRoles(actor, RuoloAttore.OPERATORE, RuoloAttore.AMMINISTRATORE);
-                sendJson(ex, 200, orchestrator.getIpfsRepo().listObjectsMetadata());
+                List<Map<String, Object>> metaList = orchestrator.getIpfsRepo().listObjectsMetadata();
+                enrichIpfsMetadata(metaList);
+                sendJson(ex, 200, metaList);
+                return;
+            }
+            if (path.startsWith("/api/explorer/ipfs/") && method.equals("GET")) {
+                requireRoles(actor, RuoloAttore.OPERATORE, RuoloAttore.AMMINISTRATORE);
+                String cid = path.substring("/api/explorer/ipfs/".length()).trim();
+                if (cid.isBlank() || cid.contains("/") || cid.contains("..")) {
+                    sendJson(ex, 400, Map.of("error", "CID IPFS non valido"));
+                    return;
+                }
+                byte[] fileBytes = orchestrator.getIpfsRepo().recuperaFile(cid);
+                if (fileBytes == null) {
+                    sendJson(ex, 404, Map.of("error", "Oggetto IPFS non trovato: " + cid));
+                    return;
+                }
+                String mime = orchestrator.getIpfsRepo().getMimeType(cid);
+                String contentType = mime.equals("application/json") ? "application/json; charset=UTF-8" : mime;
+                boolean download = isQueryFlagTrue(ex, "download");
+                String ext = mimeToExtension(mime);
+                String disposition = download ? "attachment; filename=\"" + cid + ext + "\"" : "inline; filename=\"" + cid + ext + "\"";
+                ex.getResponseHeaders().set("Content-Type", contentType);
+                ex.getResponseHeaders().set("Content-Disposition", disposition);
+                ex.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
+                ex.sendResponseHeaders(200, fileBytes.length);
+                try (OutputStream os = ex.getResponseBody()) {
+                    os.write(fileBytes);
+                }
                 return;
             }
             if (path.equals("/api/explorer/postgres") && method.equals("GET")) {
@@ -319,6 +347,71 @@ public class WebServer {
         } catch (Exception e) {
             sendJson(ex, 500, Map.of("error", "Errore interno: " + e.getMessage()));
         }
+    }
+
+    private void enrichIpfsMetadata(List<Map<String, Object>> metaList) {
+        Map<String, Map<String, String>> cidIndex = new LinkedHashMap<>();
+        for (DispositivoAndroid d : orchestrator.listDispositivi()) {
+            String devId = d.getCodiceUnivoco().toString();
+            String modello = d.getModello();
+            if (d.getCertificatoSanitizzazione() != null && d.getCertificatoSanitizzazione().getCidIPFSCertificato() != null) {
+                Map<String, String> info = new LinkedHashMap<>();
+                info.put("codiceUnivoco", devId);
+                info.put("dispositivoModello", modello);
+                info.put("etichetta", "Certificato NIST SP 800-88");
+                cidIndex.put(d.getCertificatoSanitizzazione().getCidIPFSCertificato(), info);
+            }
+            if (d.getAnalisiComputerVision() != null && d.getAnalisiComputerVision().getCidIPFSImmagini() != null) {
+                Map<String, String> info = new LinkedHashMap<>();
+                info.put("codiceUnivoco", devId);
+                info.put("dispositivoModello", modello);
+                info.put("etichetta", "Bundle 6 immagini CV + report");
+                cidIndex.put(d.getAnalisiComputerVision().getCidIPFSImmagini(), info);
+            }
+            for (Componente c : Componente.ordineStandard()) {
+                byte[] img = d.getImmagineComponente(c);
+                if (img != null && img.length > 0) {
+                    String imgCid = orchestrator.getIpfsRepo().calcolaCID(img);
+                    Map<String, String> info = new LinkedHashMap<>();
+                    info.put("codiceUnivoco", devId);
+                    info.put("dispositivoModello", modello);
+                    info.put("componente", c.name());
+                    info.put("etichetta", "Immagine " + c.name());
+                    cidIndex.put(imgCid, info);
+                }
+            }
+        }
+        for (Map<String, Object> m : metaList) {
+            String cid = String.valueOf(m.get("cid"));
+            Map<String, String> extra = cidIndex.get(cid);
+            if (extra != null) {
+                m.putAll(extra);
+            }
+        }
+    }
+
+    private boolean isQueryFlagTrue(HttpExchange ex, String paramName) {
+        String query = ex.getRequestURI().getRawQuery();
+        if (query == null || query.isBlank()) return false;
+        for (String pair : query.split("&")) {
+            if (pair.equals(paramName + "=1") || pair.equalsIgnoreCase(paramName + "=true")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String mimeToExtension(String mime) {
+        if (mime == null) return ".bin";
+        return switch (mime) {
+            case "image/png" -> ".png";
+            case "image/jpeg" -> ".jpg";
+            case "image/gif" -> ".gif";
+            case "image/webp" -> ".webp";
+            case "image/bmp" -> ".bmp";
+            case "application/json" -> ".json";
+            default -> ".bin";
+        };
     }
 
     private String componiNoteLoop(Map<String, Object> body) {

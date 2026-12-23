@@ -341,19 +341,60 @@
 
       <!-- TAB: EXPLORER (Operatore / Amministratore) -->
       <section id="tab-explorer" class="tab-panel">
-        <div class="two-col">
-          <div class="card">
-            <h3>Solana PDA Ledger (Ed25519 · 82 byte base)</h3>
-            <div id="solanaExplorer"></div>
-          </div>
-          <div class="card">
-            <h3>IPFS Content-Addressed Storage</h3>
-            <div id="ipfsExplorer"></div>
-          </div>
-        </div>
         <div class="card">
-          <h3>PostgreSQL JSONB — Digital Product Passports (UE 2023/1669)</h3>
+          <div class="panel-header" style="margin-bottom:10px">
+            <div>
+              <h2 style="margin:0">Visualizzazione Globale Database</h2>
+              <p class="muted" style="margin:2px 0 0">Esplora l'elenco completo di <strong>IPFS</strong>, <strong>PostgreSQL JSONB</strong> e <strong>Solana PDA</strong> con ricerca istantanea e anteprima diretta di immagini e certificati.</p>
+            </div>
+            <div class="actions" style="margin:0">
+              <button class="btn btn-sm btn-secondary" id="btnExplorerRefresh">Aggiorna</button>
+              <button class="btn btn-sm btn-secondary" id="btnExplorerClear">Pulisci filtri</button>
+            </div>
+          </div>
+          <div class="db-toolbar">
+            <input id="dbSearchInput" type="search" class="db-search" placeholder="Cerca in tutti i database (modello, EPREL, UUID, CID, componente, hash, PDA, istruzione...)" />
+            <div class="db-pills" id="dbFilterPills">
+              <button type="button" class="db-pill active" data-db="ALL">Tutti</button>
+              <button type="button" class="db-pill" data-db="IPFS">IPFS</button>
+              <button type="button" class="db-pill" data-db="POSTGRES">PostgreSQL</button>
+              <button type="button" class="db-pill" data-db="SOLANA">Solana</button>
+            </div>
+          </div>
+          <div id="dbSearchStats" class="muted" style="margin-top:8px"></div>
+        </div>
+
+        <div class="card" id="cardExplorerIpfs">
+          <div class="panel-header" style="margin-bottom:10px">
+            <h3 style="margin:0">IPFS Content-Addressed Storage (Immagini, Certificati, Bundle CV)</h3>
+            <select id="ipfsCategoryFilter" style="padding:6px 10px;font-size:12px">
+              <option value="ALL">Tutte le categorie</option>
+              <option value="IMMAGINE">Solo Immagini</option>
+              <option value="CERTIFICATO">Solo Certificati NIST</option>
+              <option value="BUNDLE_CV">Solo Bundle CV</option>
+            </select>
+          </div>
+          <div id="ipfsExplorer"></div>
+        </div>
+
+        <div class="card" id="cardExplorerPostgres">
+          <div class="panel-header" style="margin-bottom:10px">
+            <h3 style="margin:0">PostgreSQL JSONB — Digital Product Passports (UE 2023/1669)</h3>
+            <select id="pgClassFilter" style="padding:6px 10px;font-size:12px">
+              <option value="ALL">Tutte le classi UE</option>
+              <option value="A">Classe A</option>
+              <option value="B">Classe B</option>
+              <option value="C">Classe C</option>
+              <option value="D">Classe D</option>
+              <option value="E">Classe E</option>
+            </select>
+          </div>
           <div id="postgresExplorer"></div>
+        </div>
+
+        <div class="card" id="cardExplorerSolana">
+          <h3 style="margin-top:0">Solana PDA Ledger &amp; Transazioni Ed25519</h3>
+          <div id="solanaExplorer"></div>
         </div>
       </section>
     </main>
@@ -368,6 +409,18 @@
         <button class="btn btn-sm btn-secondary" onclick="closeDppModal()">Chiudi</button>
       </div>
       <div id="dppModalBody"></div>
+    </div>
+  </div>
+
+  <!-- MODALE ANTEPRIMA OGGETTO IPFS -->
+  <div id="ipfsModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" onclick="closeIpfsModal()"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 id="ipfsModalTitle">Anteprima oggetto IPFS</h3>
+        <button class="btn btn-sm btn-secondary" onclick="closeIpfsModal()">Chiudi</button>
+      </div>
+      <div id="ipfsModalBody"></div>
     </div>
   </div>
 
