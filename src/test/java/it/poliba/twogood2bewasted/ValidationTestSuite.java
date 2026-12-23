@@ -534,7 +534,38 @@ public class ValidationTestSuite {
             DispositivoAndroid devA = loopA.stream().filter(d -> d.getStato() == StatoDispositivo.INSTRADATO_LOOP_A).findFirst().orElseThrow();
             assertThrows(SecurityException.class, () -> orch.requireDispositivoVisibile(ricicl, devA.getCodiceUnivoco()), "Riciclatore non può vedere dispositivo Loop A");
             assertThrows(SecurityException.class, () -> orch.requireDispositivoVisibile(utente2, devA.getCodiceUnivoco()), "Altro utente non può vedere dispositivo altrui");
-            return String.format("Isolamento OK: Admin=5, Utente2=0, LoopA=%d, LoopB=%d", loopA.size(), loopB.size());
+
+            // Isolamento notifiche: ogni UTENTE riceve SOLO notifiche dei propri dispositivi
+            var notifsU1Before = orch.listNotifichePerAttore(utente);
+            assertTrue(!notifsU1Before.isEmpty(), "utente deve vedere le notifiche dei propri dispositivi completati");
+            assertTrue(notifsU1Before.stream().allMatch(n -> n.codiceUnivocoDispositivo() != null
+                    && utente.getUsername().equalsIgnoreCase(n.destinatario())
+                    && utente.getIdAttore().equals(orch.requireDispositivo(n.codiceUnivocoDispositivo()).getOwnerId())),
+                    "utente ha ricevuto notifiche non relative ai propri dispositivi");
+            assertTrue(orch.listNotifichePerAttore(utente2).isEmpty(), "altro.utente non deve vedere notifiche altrui");
+
+            // Aggiungo una notifica globale/admin senza dispositivo e un dispositivo di altro.utente completato
+            orch.aggiungiNotifica("ALL", "INFO", "Avviso globale", "Solo staff", null);
+            orch.aggiungiNotifica("AMMINISTRATORE", "WARNING", "Alert interno", "Solo admin", devA.getCodiceUnivoco());
+            String qrU2 = "https://eprel.ec.europa.eu/qr/2601105";
+            String qU2 = "{\"accensione\":\"SI\",\"schermo\":\"INTEGRO\",\"batteria\":\"BUONO\",\"schedaMadre\":\"INTEGRO\",\"sensori\":\"OK\"}";
+            DispositivoAndroid devU2 = orch.conferisciDispositivo(utente2, qrU2, qU2);
+            orch.confermaRicezione(op, devU2.getCodiceUnivoco());
+            orch.eseguiDataWipingECertifica(op, devU2.getCodiceUnivoco(), 12, false, false, 0);
+            orch.eseguiAnalisiCVeInstrada(op, devU2.getCodiceUnivoco(),
+                    DemoImageFactory.generaSetCompleto(DemoImageFactory.LivelloDanno.INTEGRO, Map.of(), 9), Map.of());
+            orch.completaCicloLoop(ricond, devU2.getCodiceUnivoco(), true, "Completato per altro.utente");
+
+            var notifsU2 = orch.listNotifichePerAttore(utente2);
+            assertTrue(notifsU2.size() == 1 && devU2.getCodiceUnivoco().equals(notifsU2.get(0).codiceUnivocoDispositivo()),
+                    "altro.utente deve vedere solo la notifica del proprio dispositivo, trovate: " + notifsU2.size());
+            var notifsU1After = orch.listNotifichePerAttore(utente);
+            assertTrue(notifsU1After.stream().noneMatch(n -> devU2.getCodiceUnivoco().equals(n.codiceUnivocoDispositivo()))
+                    && notifsU1After.stream().noneMatch(n -> "ALL".equalsIgnoreCase(n.destinatario()) || "AMMINISTRATORE".equalsIgnoreCase(n.destinatario())),
+                    "utente ha ricevuto notifiche di altri utenti o alert di sistema");
+
+            return String.format("Isolamento OK: Admin=5, Utente2=0 altrui, LoopA=%d, LoopB=%d, notifiche U1=%d / U2=%d",
+                    loopA.size(), loopB.size(), notifsU1After.size(), notifsU2.size());
         });
 
         runTest("E2E-07", "E2E", "Aggiornamento ruolo dinamico su qualsiasi account (incluso admin)", "RF-01, RF-16, CU-03", () -> {

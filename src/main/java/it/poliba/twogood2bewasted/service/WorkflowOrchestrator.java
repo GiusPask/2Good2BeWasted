@@ -237,7 +237,7 @@ public class WorkflowOrchestrator {
         );
         usersByUsername.put(target.getUsername().toLowerCase(), aggiornato);
 
-        aggiungiNotifica("ALL", "INFO", "Aggiornamento ruolo RBAC on-chain",
+        aggiungiNotifica("AMMINISTRATORE", "INFO", "Aggiornamento ruolo RBAC on-chain",
                 "Il ruolo di " + target.getUsername() + " è stato aggiornato da " + ruoloPrecedente.name()
                         + " a " + nuovoRuolo.name() + " (Tx: " + tx.substring(0, Math.min(14, tx.length())) + "…)", null);
         aggiungiNotifica(target.getUsername(), "INFO", "Il tuo ruolo è cambiato",
@@ -612,9 +612,18 @@ public class WorkflowOrchestrator {
             if (attore.getRuolo() == RuoloAttore.AMMINISTRATORE) {
                 return new ArrayList<>(notifiche);
             }
+            if (attore.getRuolo() == RuoloAttore.UTENTE) {
+                return notifiche.stream()
+                        .filter(n -> {
+                            if (n.codiceUnivocoDispositivo() == null) return false;
+                            if (!attore.getUsername().equalsIgnoreCase(n.destinatario())) return false;
+                            DispositivoAndroid dev = dispositivi.get(n.codiceUnivocoDispositivo());
+                            return dev != null && attore.getIdAttore().equals(dev.getOwnerId());
+                        })
+                        .toList();
+            }
             return notifiche.stream()
-                    .filter(n -> "ALL".equalsIgnoreCase(n.destinatario())
-                            || attore.getUsername().equalsIgnoreCase(n.destinatario())
+                    .filter(n -> attore.getUsername().equalsIgnoreCase(n.destinatario())
                             || attore.getRuolo().name().equalsIgnoreCase(n.destinatario()))
                     .toList();
         }
