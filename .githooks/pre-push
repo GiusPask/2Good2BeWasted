@@ -1,0 +1,11 @@
+#!/bin/sh
+# Protezione locale: impedisce push diretti sul branch 'main'.
+# Per release ufficiali deliberate eseguire: ALLOW_MAIN_PUSH=1 git push origin main
+
+while read local_ref local_sha remote_ref remote_sha; do
+  if [ "$remote_ref" = "refs/heads/main" ] && [ "$ALLOW_MAIN_PUSH" != "1" ]; then
+    echo "[BLOCCATO] Push diretto su 'main' non consentito. Sviluppa su 'feature/pascoschi' o 'feature/procacci' e integra tramite 'dev'." >&2
+    exit 1
+  fi
+done
+exit 0
