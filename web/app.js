@@ -52,12 +52,27 @@ const LOOP_B_MATERIALS = [
   "Alluminio/Plastica",
 ];
 
+const CV_COMPONENTS = [
+  { key: "SCHERMO", label: "1. Schermo", hint: "peso 30%", keywords: ["schermo", "screen", "display"] },
+  { key: "BATTERIA", label: "2. Batteria", hint: "peso 30%", keywords: ["batteria", "battery", "batt"] },
+  { key: "SCHEDA_MADRE", label: "3. Scheda Madre", hint: "critica ≥ 0,80", keywords: ["scheda_madre", "schedamadre", "scheda-madre", "motherboard", "mainboard", "mobo", "pcb"] },
+  { key: "SUB_BOARD", label: "4. Sub-Board", hint: "peso 15%", keywords: ["sub_board", "subboard", "sub-board", "daughterboard"] },
+  { key: "FLEX", label: "5. Flex", hint: "peso 15%", keywords: ["flex", "flat", "cavo", "cable"] },
+  { key: "PORTA_USB", label: "6. Porta USB", hint: "peso 10%", keywords: ["porta_usb", "portausb", "porta-usb", "usb", "ricarica", "charging", "typec", "type-c"] },
+];
+
+const MAX_CV_FILE_BYTES = 15 * 1024 * 1024;
+const DIRECT_DATAURL_MAX_BYTES = 2 * 1024 * 1024;
+const MAX_CV_DIM = 1280;
+
 let state = {
   token: null,
   user: null,
   devices: [],
   presets: [],
   activeTab: null,
+  cvMode: "UPLOAD",
+  cvUploads: {},
 };
 
 const $ = (id) => document.getElementById(id);
@@ -184,6 +199,8 @@ async function refreshWorkspace() {
     renderShipSelect(state.devices);
   } else if (role === "OPERATORE") {
     renderOperatorSelect(state.devices);
+    renderCvUploadGrid();
+    setCvMode(state.cvMode);
     if (state.activeTab === "explorer") await loadExplorers();
   } else if (role === "RICONDIZIONATORE_LOOP_A") {
     renderLoopA(state.devices);
@@ -301,6 +318,246 @@ function updateOpStatus() {
   $("opDeviceStatus").innerHTML = d
     ? `Stato attuale: ${fmtStateBadge(d.stato)} · EPREL: <strong>${esc(d.dpp?.numeroRegistrazioneEPREL || "n/d")}</strong> · PDA: <span class="mono">${esc(d.pdaSolana)}</span>`
     : "Nessun dispositivo in coda.";
+}
+
+function formatBytes(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function isSupportedImageFile(file) {
+  if (file.type && file.type.startsWith("image/")) return true;
+  return /\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name || "");
+}
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error(`Errore lettura file "${file.name}".`));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function prepareImageFile(file) {
+  if (!file || !isSupportedImageFile(file)) {
+    throw new Error(`Formato non supportato per "${file?.name || "file"}". Usa PNG, JPEG, WebP, GIF o BMP.`);
+  }
+  if (file.size > MAX_CV_FILE_BYTES) {
+    throw new Error(`File "${file.name}" troppo grande (max 15 MB).`);
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  let width = 0;
+  let height = 0;
+  let img;
+  try {
+    img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error(`Impossibile decodificare l'immagine "${file.name}".`));
+      el.src = objectUrl;
+    });
+    width = img.naturalWidth;
+    height = img.naturalHeight;
+    if (width < 32 || height < 32) {
+      throw new Error(`Immagine "${file.name}" troppo piccola (${width}×${height} px). Minimo richiesto: 32×32 px (CU-12 2a).`);
+    }
+
+    const isDirectMime = file.type === "image/png" || file.type === "image/jpeg";
+    if (isDirectMime && Math.max(width, height) <= MAX_CV_DIM && file.size <= DIRECT_DATAURL_MAX_BYTES) {
+      const dataUrl = await readFileAsDataUrl(file);
+      return { dataUrl, name: file.name, width, height, sizeBytes: file.size };
+    }
+
+    let targetW = width;
+    let targetH = height;
+    const maxSide = Math.max(width, height);
+    if (maxSide > MAX_CV_DIM) {
+      const scale = MAX_CV_DIM / maxSide;
+      targetW = Math.max(32, Math.round(width * scale));
+      targetH = Math.max(32, Math.round(height * scale));
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+
+    const exportMime = (file.type !== "image/jpeg" && targetW * targetH <= 640 * 480) ? "image/png" : "image/jpeg";
+    const dataUrl = exportMime === "image/png"
+      ? canvas.toDataURL("image/png")
+      : canvas.toDataURL("image/jpeg", 0.90);
+    const approxBytes = Math.round(((dataUrl.length - dataUrl.indexOf(",") - 1) * 3) / 4);
+    return { dataUrl, name: file.name, width: targetW, height: targetH, sizeBytes: approxBytes };
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+function setCvMode(mode) {
+  state.cvMode = mode === "PRESET" ? "PRESET" : "UPLOAD";
+  const isUpload = state.cvMode === "UPLOAD";
+  const btnUp = $("btnCvModeUpload");
+  const btnPr = $("btnCvModePreset");
+  const pUp = $("cvUploadPanel");
+  const pPr = $("cvPresetPanel");
+  if (btnUp) btnUp.classList.toggle("active", isUpload);
+  if (btnPr) btnPr.classList.toggle("active", !isUpload);
+  if (pUp) pUp.classList.toggle("hidden", !isUpload);
+  if (pPr) pPr.classList.toggle("hidden", isUpload);
+}
+
+function renderCvUploadGrid() {
+  const grid = $("cvUploadGrid");
+  const counter = $("cvUploadCounter");
+  if (!grid || !counter) return;
+
+  const count = CV_COMPONENTS.filter((c) => Boolean(state.cvUploads[c.key])).length;
+  counter.textContent = `${count} / 6 immagini caricate`;
+  counter.className = count === 6 ? "badge badge-green" : "badge badge-amber";
+
+  grid.innerHTML = CV_COMPONENTS.map((comp) => {
+    const item = state.cvUploads[comp.key];
+    return `
+      <div class="cv-slot ${item ? "has-file" : ""}" data-comp="${comp.key}">
+        <div class="cv-slot-head">
+          <div>
+            <strong>${esc(comp.label)}</strong>
+            <div class="cv-slot-hint">${esc(comp.hint)}</div>
+          </div>
+          ${item ? `<button type="button" class="cv-slot-remove" data-remove="${comp.key}" title="Rimuovi immagine">×</button>` : ""}
+        </div>
+        <div class="cv-slot-preview" data-pick="${comp.key}">
+          ${item
+            ? `<img src="${item.dataUrl}" alt="${esc(comp.label)}" />`
+            : `<span>Clicca o trascina foto</span>`}
+        </div>
+        <input type="file" accept="image/*" class="hidden" id="cvFile-${comp.key}" />
+        <div class="cv-slot-meta" title="${item ? esc(item.name) : ""}">
+          ${item ? `${esc(item.name)} · ${item.width}×${item.height} · ${formatBytes(item.sizeBytes)}` : "Nessun file selezionato"}
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  CV_COMPONENTS.forEach((comp) => {
+    const slot = grid.querySelector(`.cv-slot[data-comp="${comp.key}"]`);
+    const preview = grid.querySelector(`.cv-slot-preview[data-pick="${comp.key}"]`);
+    const fileInput = $(`cvFile-${comp.key}`);
+    const removeBtn = grid.querySelector(`.cv-slot-remove[data-remove="${comp.key}"]`);
+
+    if (preview && fileInput) {
+      preview.addEventListener("click", () => fileInput.click());
+      fileInput.addEventListener("change", async () => {
+        const file = fileInput.files && fileInput.files[0];
+        fileInput.value = "";
+        if (file) await assignFileToComponent(comp.key, file);
+      });
+    }
+    if (removeBtn) {
+      removeBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        delete state.cvUploads[comp.key];
+        renderCvUploadGrid();
+      });
+    }
+    if (slot) {
+      slot.addEventListener("dragover", (ev) => {
+        ev.preventDefault();
+        slot.classList.add("dragover");
+      });
+      slot.addEventListener("dragleave", () => slot.classList.remove("dragover"));
+      slot.addEventListener("drop", async (ev) => {
+        ev.preventDefault();
+        slot.classList.remove("dragover");
+        const file = ev.dataTransfer?.files && ev.dataTransfer.files[0];
+        if (file) await assignFileToComponent(comp.key, file);
+      });
+    }
+  });
+}
+
+async function assignFileToComponent(compKey, file) {
+  try {
+    const prepared = await prepareImageFile(file);
+    state.cvUploads[compKey] = prepared;
+    renderCvUploadGrid();
+    showToast(`Caricata immagine per ${compKey} (${prepared.width}×${prepared.height}).`);
+  } catch (e) {
+    showToast(e.message, true);
+  }
+}
+
+function matchComponentByFilename(filename) {
+  const lower = String(filename || "").toLowerCase();
+  for (const comp of CV_COMPONENTS) {
+    if (comp.keywords.some((kw) => lower.includes(kw))) {
+      return comp.key;
+    }
+  }
+  return null;
+}
+
+async function handleBulkFiles(fileList) {
+  const files = Array.from(fileList || []).slice(0, 6);
+  if (!files.length) return;
+
+  const assigned = new Set();
+  const unmatched = [];
+  let loadedCount = 0;
+  let errorCount = 0;
+
+  for (const file of files) {
+    const matched = matchComponentByFilename(file.name);
+    if (matched && !assigned.has(matched)) {
+      assigned.add(matched);
+      try {
+        state.cvUploads[matched] = await prepareImageFile(file);
+        loadedCount++;
+      } catch (e) {
+        errorCount++;
+        showToast(e.message, true);
+      }
+    } else {
+      unmatched.push(file);
+    }
+  }
+
+  let fallbackIdx = 0;
+  for (const file of unmatched) {
+    let targetKey = null;
+    for (const comp of CV_COMPONENTS) {
+      if (!assigned.has(comp.key) && !state.cvUploads[comp.key]) {
+        targetKey = comp.key;
+        break;
+      }
+    }
+    if (!targetKey) {
+      while (fallbackIdx < CV_COMPONENTS.length && assigned.has(CV_COMPONENTS[fallbackIdx].key)) {
+        fallbackIdx++;
+      }
+      if (fallbackIdx < CV_COMPONENTS.length) {
+        targetKey = CV_COMPONENTS[fallbackIdx].key;
+        fallbackIdx++;
+      }
+    }
+    if (!targetKey) break;
+    assigned.add(targetKey);
+    try {
+      state.cvUploads[targetKey] = await prepareImageFile(file);
+      loadedCount++;
+    } catch (e) {
+      errorCount++;
+      showToast(e.message, true);
+    }
+  }
+
+  renderCvUploadGrid();
+  if (loadedCount > 0) {
+    showToast(`Caricate ${loadedCount} immagini${errorCount ? ` (${errorCount} scartate)` : ""}.`);
+  }
 }
 
 // ---- RICONDIZIONATORE LOOP A ----
@@ -862,13 +1119,88 @@ $("btnWiping").addEventListener("click", async () => {
   } catch (e) { showToast(e.message, true); }
 });
 
+$("btnCvModeUpload").addEventListener("click", () => setCvMode("UPLOAD"));
+$("btnCvModePreset").addEventListener("click", () => setCvMode("PRESET"));
+$("btnSelectBulkImages").addEventListener("click", () => $("cvBulkInput").click());
+$("cvBulkInput").addEventListener("change", async () => {
+  const files = $("cvBulkInput").files;
+  await handleBulkFiles(files);
+  $("cvBulkInput").value = "";
+});
+$("btnClearCvUploads").addEventListener("click", () => {
+  state.cvUploads = {};
+  renderCvUploadGrid();
+  showToast("Immagini rimosse dagli slot.");
+});
+$("cvDropZone").addEventListener("click", () => $("cvBulkInput").click());
+$("cvDropZone").addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter" || ev.key === " ") {
+    ev.preventDefault();
+    $("cvBulkInput").click();
+  }
+});
+$("cvDropZone").addEventListener("dragover", (ev) => {
+  ev.preventDefault();
+  $("cvDropZone").classList.add("dragover");
+});
+$("cvDropZone").addEventListener("dragleave", () => $("cvDropZone").classList.remove("dragover"));
+$("cvDropZone").addEventListener("drop", async (ev) => {
+  ev.preventDefault();
+  $("cvDropZone").classList.remove("dragover");
+  await handleBulkFiles(ev.dataTransfer?.files);
+});
+
 $("btnAnalizzaCV").addEventListener("click", async () => {
+  const id = $("opDeviceId").value;
+  if (!id) return showToast("Seleziona un dispositivo in lavorazione.", true);
+
+  const hitlOverrides = {};
+  if ($("hitlEnable").checked) {
+    const compKey = $("hitlComponente") ? $("hitlComponente").value : "BATTERIA";
+    hitlOverrides[compKey] = Number($("hitlBatteria").value);
+  }
+
+  let payload;
+  if (state.cvMode === "UPLOAD") {
+    const imagesBase64 = {};
+    const missing = [];
+    for (const comp of CV_COMPONENTS) {
+      if (state.cvUploads[comp.key]?.dataUrl) {
+        imagesBase64[comp.key] = state.cvUploads[comp.key].dataUrl;
+      } else {
+        missing.push(comp.key);
+      }
+    }
+    const uploadedCount = Object.keys(imagesBase64).length;
+    const fillMissing = $("cvFillMissing").checked;
+    if (!fillMissing && missing.length > 0) {
+      return showToast(`Carica tutte e 6 le immagini (mancano: ${missing.join(", ")}).`, true);
+    }
+    if (fillMissing && uploadedCount === 0) {
+      return showToast("Carica almeno un'immagine oppure passa a \"Scenario demo (preset)\".", true);
+    }
+    payload = {
+      mode: "UPLOAD",
+      imagesBase64,
+      fillMissingWithDemo: fillMissing,
+      hitlOverrides,
+    };
+  } else {
+    payload = {
+      mode: "PRESET",
+      preset: $("cvPreset").value,
+      hitlOverrides,
+    };
+  }
+
+  const btn = $("btnAnalizzaCV");
+  const prevLabel = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Analisi CV in corso...";
   try {
-    const id = $("opDeviceId").value;
-    const hitlOverrides = $("hitlEnable").checked ? { BATTERIA: Number($("hitlBatteria").value) } : {};
     const res = await api(`/api/devices/${id}/cv-analisi`, {
       method: "POST",
-      body: JSON.stringify({ preset: $("cvPreset").value, hitlOverrides }),
+      body: JSON.stringify(payload),
     });
     const idx = res.indice;
     const dets = res.analisiCV.rilevazioni || [];
@@ -893,7 +1225,12 @@ $("btnAnalizzaCV").addEventListener("click", async () => {
     `;
     showToast(`Analisi CV completata: ${idx.classeAssegnata} → ${idx.percorso}`);
     await refreshWorkspace();
-  } catch (e) { showToast(e.message, true); }
+  } catch (e) {
+    showToast(e.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prevLabel;
+  }
 });
 
 $("btnCreateUser").addEventListener("click", async () => {

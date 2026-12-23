@@ -1,5 +1,6 @@
 package it.uniba.twogood2bewasted;
 
+import it.uniba.twogood2bewasted.api.WebServer;
 import it.uniba.twogood2bewasted.blockchain.PdaRecord;
 import it.uniba.twogood2bewasted.blockchain.SmartContractDataDestruction;
 import it.uniba.twogood2bewasted.blockchain.SmartContractRegistration;
@@ -25,18 +26,27 @@ import it.uniba.twogood2bewasted.storage.JsonUtil;
 import it.uniba.twogood2bewasted.storage.RepositoryIPFS;
 import it.uniba.twogood2bewasted.storage.RepositoryPostgreSQL;
 
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPair;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import javax.imageio.ImageIO;
 
 /**
  * Suite di validazione completa per 2Good2BeWasted (Gruppo 64).
@@ -562,6 +572,143 @@ public class ValidationTestSuite {
             assertTrue(orch.getScRegistration().verificaRuoloOnChain(orch.getAttore("admin").getPublicKeySolana(), RuoloAttore.OPERATORE),
                     "Ruolo on-chain del vecchio admin non aggiornato");
             return "Promozioni dinamiche UTENTE -> LOOP_A -> LOOP_B -> ADMIN e declassamento ex-admin verificati";
+        });
+
+        runTest("E2E-08", "E2E", "API Upload immagini reali (PNG/JPEG) in Fase 3 CV e MIME type", "RF-07, RF-08, CU-12, CU-14", () -> {
+            Path dir = tmpBase.resolve("e2e08");
+            WorkflowOrchestrator orch = new WorkflowOrchestrator(dir);
+            Attore utente = orch.registraAttore("up_utente", "up_u@test.it", "pass123", RuoloAttore.UTENTE);
+            Attore op = orch.registraAttore("up_op", "up_o@test.it", "pass123", RuoloAttore.OPERATORE);
+
+            String qr = "{\"titolo\":\"Pixel 8\",\"marca\":\"Google\",\"modello\":\"GKWS6\",\"annoProduzione\":2024,\"indiceUE\":4.10}";
+            String q = "{\"accensione\":\"SI\",\"schermo\":\"INTEGRO\",\"batteria\":\"USURATA\",\"schedaMadre\":\"INTEGRO\",\"sensori\":\"OK\"}";
+
+            DispositivoAndroid dev1 = orch.conferisciDispositivo(utente, qr, q);
+            orch.registraSpedizione(utente, dev1.getCodiceUnivoco(), "DHL", "DHLUP00001");
+            orch.confermaRicezione(op, dev1.getCodiceUnivoco());
+            orch.eseguiDataWipingECertifica(op, dev1.getCodiceUnivoco(), 14, false, false, 0);
+
+            DispositivoAndroid dev2 = orch.conferisciDispositivo(utente, qr, q);
+            orch.registraSpedizione(utente, dev2.getCodiceUnivoco(), "DHL", "DHLUP00002");
+            orch.confermaRicezione(op, dev2.getCodiceUnivoco());
+            orch.eseguiDataWipingECertifica(op, dev2.getCodiceUnivoco(), 15, false, false, 0);
+
+            // Prepara JPEG reale per SCHERMO e PNG reali per le altre componenti
+            byte[] screenPng = DemoImageFactory.generaPngComponente(Componente.SCHERMO, DemoImageFactory.LivelloDanno.INTEGRO);
+            BufferedImage screenImg = ImageIO.read(new ByteArrayInputStream(screenPng));
+            ByteArrayOutputStream jpgOut = new ByteArrayOutputStream();
+            assertTrue(ImageIO.write(screenImg, "jpg", jpgOut), "Codifica JPEG fallita");
+            byte[] screenJpg = jpgOut.toByteArray();
+            byte[] batteryPng = DemoImageFactory.generaPngComponente(Componente.BATTERIA, DemoImageFactory.LivelloDanno.LIEVE);
+
+            String screenJpgDataUrl = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(screenJpg);
+            String batteryPngDataUrl = "data:image/png;base64," + Base64.getEncoder().encodeToString(batteryPng);
+
+            WebServer server = new WebServer(orch, Path.of("web").toAbsolutePath(), 0);
+            server.start();
+            try {
+                int port = server.getBoundPort();
+                String baseUrl = "http://127.0.0.1:" + port;
+                HttpClient client = HttpClient.newHttpClient();
+
+                // Login operatore
+                HttpResponse<String> loginRes = client.send(
+                        HttpRequest.newBuilder(URI.create(baseUrl + "/api/auth/login"))
+                                .header("Content-Type", "application/json")
+                                .POST(HttpRequest.BodyPublishers.ofString("{\"username\":\"up_op\",\"password\":\"pass123\"}"))
+                                .build(),
+                        HttpResponse.BodyHandlers.ofString());
+                assertTrue(loginRes.statusCode() == 200, "Login operatore fallito: " + loginRes.statusCode());
+                String token = String.valueOf(JsonUtil.parseObject(loginRes.body()).get("token"));
+
+                // 1) Upload incompleto senza fillMissingWithDemo -> HTTP 400
+                Map<String, Object> incompleteBody = new LinkedHashMap<>();
+                incompleteBody.put("mode", "UPLOAD");
+                incompleteBody.put("fillMissingWithDemo", false);
+                incompleteBody.put("imagesBase64", Map.of(
+                        "SCHERMO", screenJpgDataUrl,
+                        "BATTERIA", batteryPngDataUrl
+                ));
+                HttpResponse<String> incRes = client.send(
+                        HttpRequest.newBuilder(URI.create(baseUrl + "/api/devices/" + dev1.getCodiceUnivoco() + "/cv-analisi"))
+                                .header("Content-Type", "application/json")
+                                .header("Authorization", "Bearer " + token)
+                                .POST(HttpRequest.BodyPublishers.ofString(JsonUtil.stringify(incompleteBody)))
+                                .build(),
+                        HttpResponse.BodyHandlers.ofString());
+                assertTrue(incRes.statusCode() == 400, "Upload incompleto doveva restituire 400, ottenuto " + incRes.statusCode());
+
+                // 2) Upload completo (mix JPEG + PNG) -> HTTP 200 + verifica byte e Content-Type
+                Map<String, String> allSix = new LinkedHashMap<>();
+                allSix.put("SCHERMO", screenJpgDataUrl);
+                allSix.put("BATTERIA", batteryPngDataUrl);
+                for (Componente c : List.of(Componente.SCHEDA_MADRE, Componente.SUB_BOARD, Componente.FLEX, Componente.PORTA_USB)) {
+                    byte[] png = DemoImageFactory.generaPngComponente(c, DemoImageFactory.LivelloDanno.INTEGRO);
+                    allSix.put(c.name(), "data:image/png;base64," + Base64.getEncoder().encodeToString(png));
+                }
+                Map<String, Object> fullBody = new LinkedHashMap<>();
+                fullBody.put("mode", "UPLOAD");
+                fullBody.put("imagesBase64", allSix);
+                HttpResponse<String> fullRes = client.send(
+                        HttpRequest.newBuilder(URI.create(baseUrl + "/api/devices/" + dev1.getCodiceUnivoco() + "/cv-analisi"))
+                                .header("Content-Type", "application/json")
+                                .header("Authorization", "Bearer " + token)
+                                .POST(HttpRequest.BodyPublishers.ofString(JsonUtil.stringify(fullBody)))
+                                .build(),
+                        HttpResponse.BodyHandlers.ofString());
+                assertTrue(fullRes.statusCode() == 200, "Upload completo fallito: " + fullRes.statusCode() + " " + fullRes.body());
+                Map<String, Object> fullJson = JsonUtil.parseObject(fullRes.body());
+                assertTrue(fullJson.get("indice") instanceof Map<?, ?> && fullJson.get("analisiCV") instanceof Map<?, ?>,
+                        "Risposta cv-analisi priva di indice o analisiCV");
+
+                HttpResponse<byte[]> screenGet = client.send(
+                        HttpRequest.newBuilder(URI.create(baseUrl + "/api/devices/" + dev1.getCodiceUnivoco() + "/image/SCHERMO"))
+                                .header("Authorization", "Bearer " + token)
+                                .GET()
+                                .build(),
+                        HttpResponse.BodyHandlers.ofByteArray());
+                assertTrue(screenGet.statusCode() == 200, "GET image/SCHERMO fallito: " + screenGet.statusCode());
+                assertTrue("image/jpeg".equals(screenGet.headers().firstValue("Content-Type").orElse("")),
+                        "Content-Type SCHERMO atteso image/jpeg, ottenuto " + screenGet.headers().firstValue("Content-Type").orElse(""));
+                assertTrue(Arrays.equals(screenJpg, screenGet.body()), "Byte JPEG restituiti diversi dagli originali caricati");
+
+                HttpResponse<byte[]> battGet = client.send(
+                        HttpRequest.newBuilder(URI.create(baseUrl + "/api/devices/" + dev1.getCodiceUnivoco() + "/image/BATTERIA"))
+                                .header("Authorization", "Bearer " + token)
+                                .GET()
+                                .build(),
+                        HttpResponse.BodyHandlers.ofByteArray());
+                assertTrue(battGet.statusCode() == 200, "GET image/BATTERIA fallito: " + battGet.statusCode());
+                assertTrue("image/png".equals(battGet.headers().firstValue("Content-Type").orElse("")),
+                        "Content-Type BATTERIA atteso image/png, ottenuto " + battGet.headers().firstValue("Content-Type").orElse(""));
+
+                // 3) Upload parziale con fillMissingWithDemo=true -> HTTP 200 e foto caricata preservata
+                Map<String, Object> partialBody = new LinkedHashMap<>();
+                partialBody.put("mode", "UPLOAD");
+                partialBody.put("fillMissingWithDemo", true);
+                partialBody.put("imagesBase64", Map.of("SCHERMO", screenJpgDataUrl));
+                HttpResponse<String> partialRes = client.send(
+                        HttpRequest.newBuilder(URI.create(baseUrl + "/api/devices/" + dev2.getCodiceUnivoco() + "/cv-analisi"))
+                                .header("Content-Type", "application/json")
+                                .header("Authorization", "Bearer " + token)
+                                .POST(HttpRequest.BodyPublishers.ofString(JsonUtil.stringify(partialBody)))
+                                .build(),
+                        HttpResponse.BodyHandlers.ofString());
+                assertTrue(partialRes.statusCode() == 200, "Upload parziale con fillMissing fallito: " + partialRes.statusCode() + " " + partialRes.body());
+
+                HttpResponse<byte[]> partialScreenGet = client.send(
+                        HttpRequest.newBuilder(URI.create(baseUrl + "/api/devices/" + dev2.getCodiceUnivoco() + "/image/SCHERMO"))
+                                .header("Authorization", "Bearer " + token)
+                                .GET()
+                                .build(),
+                        HttpResponse.BodyHandlers.ofByteArray());
+                assertTrue(partialScreenGet.statusCode() == 200 && Arrays.equals(screenJpg, partialScreenGet.body()),
+                        "Immagine caricata non preservata in modalità fillMissingWithDemo");
+
+                return "Upload 400 su incompleto, 200 su mix JPEG/PNG con MIME e byte identici, 200 su parziale con fillMissing";
+            } finally {
+                server.stop();
+            }
         });
     }
 

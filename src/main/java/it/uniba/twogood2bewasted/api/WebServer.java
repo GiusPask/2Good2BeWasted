@@ -32,6 +32,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
@@ -40,11 +41,15 @@ import java.util.concurrent.Executors;
  * e 403 se il ruolo autenticato non ha i permessi richiesti.
  */
 public class WebServer {
+    private static final int MAX_REQUEST_BYTES = 35 * 1024 * 1024;
+    private static final int MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+
     private final WorkflowOrchestrator orchestrator;
     private final Path webDir;
     private final int port;
     private final Map<String, String> sessions = new ConcurrentHashMap<>();
     private HttpServer server;
+    private ExecutorService executor;
 
     public WebServer(WorkflowOrchestrator orchestrator, Path webDir, int port) {
         this.orchestrator = orchestrator;
@@ -54,7 +59,8 @@ public class WebServer {
 
     public void start() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
-        server.setExecutor(Executors.newFixedThreadPool(8));
+        executor = Executors.newFixedThreadPool(8);
+        server.setExecutor(executor);
         server.createContext("/api/", this::handleApi);
         server.createContext("/", this::handleStatic);
         server.start();
@@ -63,7 +69,16 @@ public class WebServer {
     public void stop() {
         if (server != null) {
             server.stop(0);
+            server = null;
         }
+        if (executor != null) {
+            executor.shutdownNow();
+            executor = null;
+        }
+    }
+
+    public int getBoundPort() {
+        return server != null ? server.getAddress().getPort() : port;
     }
 
     private void handleApi(HttpExchange ex) throws IOException {
@@ -253,15 +268,15 @@ public class WebServer {
                             return;
                         }
                         Componente comp = Componente.valueOf(parts[2].toUpperCase());
-                        byte[] png = dev.getImmagineComponente(comp);
-                        if (png == null) {
+                        byte[] imgBytes = dev.getImmagineComponente(comp);
+                        if (imgBytes == null) {
                             sendJson(ex, 404, Map.of("error", "Immagine non disponibile"));
                             return;
                         }
-                        ex.getResponseHeaders().set("Content-Type", "image/png");
-                        ex.sendResponseHeaders(200, png.length);
+                        ex.getResponseHeaders().set("Content-Type", detectImageMimeType(imgBytes));
+                        ex.sendResponseHeaders(200, imgBytes.length);
                         try (OutputStream os = ex.getResponseBody()) {
-                            os.write(png);
+                            os.write(imgBytes);
                         }
                     }
                     default -> sendJson(ex, 404, Map.of("error", "Endpoint dispositivo non trovato: " + path));
@@ -353,19 +368,85 @@ public class WebServer {
         return null;
     }
 
-    @SuppressWarnings("unchecked")
+    public static String detectImageMimeType(byte[] data) {
+        if (data == null || data.length < 4) {
+            return "image/png";
+        }
+        if ((data[0] & 0xFF) == 0x89 && (data[1] & 0xFF) == 0x50
+                && (data[2] & 0xFF) == 0x4E && (data[3] & 0xFF) == 0x47) {
+            return "image/png";
+        }
+        if ((data[0] & 0xFF) == 0xFF && (data[1] & 0xFF) == 0xD8
+                && (data[2] & 0xFF) == 0xFF) {
+            return "image/jpeg";
+        }
+        if (data[0] == 'G' && data[1] == 'I' && data[2] == 'F' && data[3] == '8') {
+            return "image/gif";
+        }
+        if (data[0] == 'B' && data[1] == 'M') {
+            return "image/bmp";
+        }
+        if (data.length >= 12
+                && data[0] == 'R' && data[1] == 'I' && data[2] == 'F' && data[3] == 'F'
+                && data[8] == 'W' && data[9] == 'E' && data[10] == 'B' && data[11] == 'P') {
+            return "image/webp";
+        }
+        return "image/png";
+    }
+
     private Map<Componente, byte[]> buildImagesFromRequest(Map<String, Object> body) {
-        if (body.get("imagesBase64") instanceof Map<?, ?> b64Map && !b64Map.isEmpty()) {
+        String mode = str(body, "mode");
+        boolean fillMissing = boolVal(body, "fillMissingWithDemo", false);
+        Object b64Obj = body.get("imagesBase64");
+        boolean hasUploadedMap = b64Obj instanceof Map<?, ?> m && !m.isEmpty();
+
+        if (hasUploadedMap || "UPLOAD".equalsIgnoreCase(mode)) {
+            Map<?, ?> b64Map = b64Obj instanceof Map<?, ?> m ? m : Map.of();
             Map<Componente, byte[]> out = new EnumMap<>(Componente.class);
+            List<String> missing = new ArrayList<>();
+
             for (Componente c : Componente.ordineStandard()) {
                 Object val = b64Map.get(c.name());
                 if (val instanceof String s && !s.isBlank()) {
                     String pure = s.contains(",") ? s.substring(s.indexOf(',') + 1) : s;
-                    out.put(c, Base64.getDecoder().decode(pure));
+                    pure = pure.replaceAll("\\s+", "");
+                    byte[] decoded;
+                    try {
+                        decoded = Base64.getDecoder().decode(pure);
+                    } catch (IllegalArgumentException e) {
+                        throw new IllegalArgumentException("Immagine Base64 non valida per componente " + c.name());
+                    }
+                    if (decoded.length == 0 || decoded.length > MAX_IMAGE_BYTES) {
+                        throw new IllegalArgumentException("Dimensione immagine non valida per componente " + c.name()
+                                + " (consentito 1 B – 10 MB).");
+                    }
+                    out.put(c, decoded);
+                } else {
+                    missing.add(c.name());
                 }
             }
-            if (out.size() == 6) return out;
+
+            if (!missing.isEmpty()) {
+                if (fillMissing && !out.isEmpty()) {
+                    String preset = str(body, "preset");
+                    Map<Componente, byte[]> fallback = preset.isBlank()
+                            ? DemoImageFactory.generaSetCompleto(DemoImageFactory.LivelloDanno.INTEGRO, Map.of())
+                            : generaImmaginiDaPreset(body);
+                    for (Componente c : Componente.ordineStandard()) {
+                        out.putIfAbsent(c, fallback.get(c));
+                    }
+                } else {
+                    throw new IllegalArgumentException("Immagini mancanti per: " + String.join(", ", missing)
+                            + " (CU-14 2a: richieste tutte e 6 le componenti).");
+                }
+            }
+            return out;
         }
+
+        return generaImmaginiDaPreset(body);
+    }
+
+    private Map<Componente, byte[]> generaImmaginiDaPreset(Map<String, Object> body) {
         String preset = str(body, "preset");
         if ("GRAVE_SCHEDA_MADRE".equalsIgnoreCase(preset)) {
             return DemoImageFactory.generaSetCompleto(DemoImageFactory.LivelloDanno.MEDIO,
@@ -441,7 +522,11 @@ public class WebServer {
 
     private Map<String, Object> readJson(HttpExchange ex) throws IOException {
         try (InputStream is = ex.getRequestBody()) {
-            String raw = new String(is.readAllBytes(), StandardCharsets.UTF_8);
+            byte[] rawBytes = is.readNBytes(MAX_REQUEST_BYTES + 1);
+            if (rawBytes.length > MAX_REQUEST_BYTES) {
+                throw new IllegalArgumentException("Payload richiesta troppo grande (limite 35 MB).");
+            }
+            String raw = new String(rawBytes, StandardCharsets.UTF_8);
             if (raw.isBlank()) return new LinkedHashMap<>();
             return JsonUtil.parseObject(raw);
         }

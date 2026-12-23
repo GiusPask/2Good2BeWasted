@@ -13,7 +13,7 @@ $cp = Join-Path $projectDir "build\classes"
 
 Push-Location $projectDir
 try {
-    & $java "-Dfile.encoding=UTF-8" -cp $cp it.uniba.twogood2bewasted.Main $Port
+    & $java "-Dfile.encoding=UTF-8" -cp $cp it.poliba.twogood2bewasted.Main $Port
 } finally {
     Pop-Location
 }

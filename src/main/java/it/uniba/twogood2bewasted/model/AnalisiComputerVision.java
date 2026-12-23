@@ -171,9 +171,11 @@ public class AnalisiComputerVision {
         int defectPixels = 0;
         double sumLum = 0;
 
+        int[] pixels = img.getRGB(0, 0, w, h, null, 0, w);
         for (int y = 0; y < h; y++) {
+            int rowOffset = y * w;
             for (int x = 0; x < w; x++) {
-                int rgb = img.getRGB(x, y);
+                int rgb = pixels[rowOffset + x];
                 int r = (rgb >> 16) & 0xFF;
                 int g = (rgb >> 8) & 0xFF;
                 int b = rgb & 0xFF;

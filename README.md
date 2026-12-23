@@ -9,7 +9,7 @@ Sistema software per il tracciamento del fine vita dei dispositivi Android (RAEE
 
 ```text
 2Good2BeWasted/
-├── src/main/java/it/uniba/twogood2bewasted/
+├── src/main/java/it/poliba/twogood2bewasted/
 │   ├── model/         # Classi e 5 enum 1:1 con 64_Diagrammi-UML
 │   ├── crypto/        # SHA-256 byte-by-byte, Base58, Ed25519, derivazione PDA, PBKDF2
 │   ├── storage/       # RepositoryPostgreSQL (JSONB), RepositoryIPFS (CIDv0), JsonUtil
@@ -17,7 +17,7 @@ Sistema software per il tracciamento del fine vita dei dispositivi Android (RAEE
 │   ├── service/       # WorkflowOrchestrator (CU-01..CU-20), DemoImageFactory
 │   ├── api/           # WebServer HTTP REST (JDK 17)
 │   └── Main.java      # Entry point applicazione
-├── src/test/java/it/uniba/twogood2bewasted/
+├── src/test/java/it/poliba/twogood2bewasted/
 │   └── ValidationTestSuite.java   # Suite completa UT-01..12, E2E-01..05, RNF-01..07
 ├── solana/            # Smart contract reali Anchor/Rust (layout PDA 82 byte)
 ├── cv_module/         # Pipeline Python YOLOv8 + HITL opzionale

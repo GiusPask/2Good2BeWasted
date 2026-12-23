@@ -18,7 +18,7 @@ $cp = Join-Path $projectDir "build\classes"
 
 Push-Location $projectDir
 try {
-    & $java "-Dfile.encoding=UTF-8" -cp $cp it.uniba.twogood2bewasted.ValidationTestSuite
+    & $java "-Dfile.encoding=UTF-8" -cp $cp it.poliba.twogood2bewasted.ValidationTestSuite
     if ($LASTEXITCODE -ne 0) {
         throw "Suite di validazione fallita (exit code $LASTEXITCODE)"
     }

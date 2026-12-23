@@ -207,18 +207,66 @@
 
           <div class="card">
             <h3>Fase 3 — Analisi CV YOLOv8/HITL &amp; Indice R</h3>
-            <div class="form-row">
-              <label for="cvPreset">Scenario visivo (6 immagini PNG reali)</label>
-              <select id="cvPreset">
-                <option value="USURA_LIEVE_LOOP_A">Usura lieve (Schermo lieve + Batteria media) → Loop A</option>
-                <option value="DANNO_MEDIO_LOOP_B">Danni estesi su più moduli → Loop B</option>
-                <option value="GRAVE_SCHEDA_MADRE">Scheda Madre critica (g ≥ 0.80 ⇒ R = 1.00) → Loop B</option>
-              </select>
+            <div class="cv-mode-switch">
+              <button type="button" class="auth-tab active" id="btnCvModeUpload" data-cv-mode="UPLOAD">Carica immagini (6 componenti)</button>
+              <button type="button" class="auth-tab" id="btnCvModePreset" data-cv-mode="PRESET">Scenario demo (preset)</button>
             </div>
-            <label class="checkbox-row"><input id="hitlEnable" type="checkbox" /> Applica correzione HITL operatore su Batteria</label>
-            <div class="form-row"><label for="hitlBatteria">Gravità Batteria HITL (0.00 - 1.00)</label><input id="hitlBatteria" type="number" step="0.05" min="0" max="1" value="0.20" /></div>
+
+            <div id="cvUploadPanel">
+              <div id="cvDropZone" class="cv-dropzone" role="button" tabindex="0">
+                <strong>Trascina qui fino a 6 immagini oppure clicca per selezionarle</strong>
+                <div class="muted" style="margin-top:4px">PNG, JPEG, WebP, GIF, BMP · abbinamento automatico per nome file o ordine standard</div>
+              </div>
+              <input id="cvBulkInput" type="file" accept="image/*" multiple class="hidden" />
+
+              <div class="cv-upload-toolbar">
+                <span id="cvUploadCounter" class="badge badge-amber">0 / 6 immagini caricate</span>
+                <div class="actions" style="margin-top:0">
+                  <button type="button" class="btn btn-sm btn-secondary" id="btnSelectBulkImages">Seleziona immagini...</button>
+                  <button type="button" class="btn btn-sm btn-danger" id="btnClearCvUploads">Svuota tutte</button>
+                </div>
+              </div>
+
+              <div id="cvUploadGrid" class="cv-upload-grid"></div>
+
+              <label class="checkbox-row">
+                <input id="cvFillMissing" type="checkbox" />
+                Completa eventuali componenti senza foto con immagini demo integre (altrimenti richiede tutte e 6 le foto — CU-14)
+              </label>
+            </div>
+
+            <div id="cvPresetPanel" class="hidden">
+              <div class="form-row">
+                <label for="cvPreset">Scenario visivo (6 immagini PNG reali)</label>
+                <select id="cvPreset">
+                  <option value="USURA_LIEVE_LOOP_A">Usura lieve (Schermo lieve + Batteria media) → Loop A</option>
+                  <option value="DANNO_MEDIO_LOOP_B">Danni estesi su più moduli → Loop B</option>
+                  <option value="GRAVE_SCHEDA_MADRE">Scheda Madre critica (g ≥ 0.80 ⇒ R = 1.00) → Loop B</option>
+                </select>
+              </div>
+            </div>
+
+            <hr />
+            <label class="checkbox-row"><input id="hitlEnable" type="checkbox" /> Applica correzione HITL operatore</label>
+            <div class="form-grid">
+              <div class="form-row">
+                <label for="hitlComponente">Componente HITL</label>
+                <select id="hitlComponente">
+                  <option value="SCHERMO">SCHERMO</option>
+                  <option value="BATTERIA" selected>BATTERIA</option>
+                  <option value="SCHEDA_MADRE">SCHEDA_MADRE</option>
+                  <option value="SUB_BOARD">SUB_BOARD</option>
+                  <option value="FLEX">FLEX</option>
+                  <option value="PORTA_USB">PORTA_USB</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label for="hitlBatteria">Gravità HITL (0.00 - 1.00)</label>
+                <input id="hitlBatteria" type="number" step="0.05" min="0" max="1" value="0.20" />
+              </div>
+            </div>
             <div class="actions">
-              <button class="btn btn-cyan" id="btnAnalizzaCV">3. Analizza 6 PNG, calcola R &amp; instrada</button>
+              <button class="btn btn-cyan" id="btnAnalizzaCV">3. Avvia Analisi CV, calcola R &amp; instrada</button>
             </div>
           </div>
         </div>
