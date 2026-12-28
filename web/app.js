@@ -1099,7 +1099,6 @@ function openDppRecordModal(uuid) {
 
 function renderDppSheetHtml(dpp) {
   if (!dpp) return `<div class="muted">Scheda DPP non disponibile.</div>`;
-  const calc = dpp.indiceUECalcolato != null ? ` (verifica formula UE: ${fmtNumIt(dpp.indiceUECalcolato)})` : "";
   return `
     <div class="dpp-sheet-head">
       <div>
@@ -1135,7 +1134,7 @@ function renderDppSheetHtml(dpp) {
     <table class="dpp-table">
       <tr><td>19. Aggiornamenti OS/sicurezza minimi [anni]</td><td>${dpp.anniAggiornamentiOSGarantiti ?? "n/a"}</td></tr>
       <tr><td>20. Classe di riparabilità</td><td><strong>${esc(dpp.classeRiparabilitaUE || "n/a")}</strong></td></tr>
-      <tr><td>21. Indice di riparabilità</td><td><strong>${fmtNumIt(dpp.indiceUE)}</strong><span class="muted">${esc(calc)}</span></td></tr>
+      <tr><td>21. Indice di riparabilità</td><td><strong>${fmtNumIt(dpp.indiceUE)}</strong></td></tr>
       <tr><td>21a. Profondità di smontaggio (S_DD)</td><td>${fmtNumIt(dpp.punteggioProfonditaSmontaggio)}</td></tr>
       <tr><td>21b. Elementi di fissaggio (S_F)</td><td>${fmtNumIt(dpp.punteggioElementiFissaggio)}</td></tr>
       <tr><td>21c. Tipo di attrezzi (S_T)</td><td>${fmtNumIt(dpp.punteggioTipoAttrezzi)}</td></tr>

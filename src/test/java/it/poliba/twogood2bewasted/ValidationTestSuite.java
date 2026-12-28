@@ -330,7 +330,7 @@ public class ValidationTestSuite {
             return "PBKDF2 salato verificato con successo";
         });
 
-        runTest("UT-13", "UNIT", "Verifica completa 25 campi Samsung SM-F976B (EPREL 2600776) e formula UE", "RF-02, RF-03, RNF-07", () -> {
+        runTest("UT-13", "UNIT", "Verifica completa estrazione 25 campi Samsung SM-F976B (EPREL 2600776)", "RF-02, RF-03, RNF-07", () -> {
             DigitalProductPassport d = DigitalProductPassport.daQrPayload(UUID.randomUUID(), "https://eprel.ec.europa.eu/qr/2600776");
             assertTrue("Samsung".equals(d.getMarchio()), "Marchio");
             assertTrue("SM-F976B".equals(d.getIdentificativoModello()), "Modello");
@@ -342,18 +342,31 @@ public class ValidationTestSuite {
             assertTrue("IP48".equals(d.getGradoProtezioneIP()) && Math.abs(d.getProfonditaImmersioneAcquaMetri() - 1.50) < 0.001, "IP48 / 1.50m");
             assertTrue(d.getResistenzaGraffiMohs() == 1 && d.getCaricabatteriePotenzaRichiestaW() == 10 && "USB-C".equals(d.getCaricabatterieTipoPresa()), "Mohs / Caricatore");
             assertTrue(d.getAnniAggiornamentiOSGarantiti() == 5 && "C".equals(d.getClasseRiparabilitaUE()) && d.getDurataMinimaGaranziaMesi() == 24, "OS / Classe C / Garanzia");
-            Double calc = d.calcolaIndiceUedaSottoPunteggi();
-            assertTrue(calc != null && Math.abs(calc - 2.79) < 0.01 && Math.abs(d.getIndiceUE() - calc) <= 0.05, "Formula ponderata UE 2023/1669");
+            assertTrue(Math.abs(d.estraiIndice() - 2.78f) < 0.001f, "Indice UE estratto deve essere 2.78");
+            assertTrue(Math.abs(d.getPunteggioProfonditaSmontaggio() - 1.63) < 0.001
+                    && Math.abs(d.getPunteggioElementiFissaggio() - 3.00) < 0.001
+                    && Math.abs(d.getPunteggioTipoAttrezzi() - 2.86) < 0.001
+                    && Math.abs(d.getPunteggioPezziRicambio() - 4.00) < 0.001
+                    && Math.abs(d.getPunteggioAggiornamentiSoftware() - 1.00) < 0.001
+                    && Math.abs(d.getPunteggioInfoRiparazione() - 5.00) < 0.001, "6 sotto-punteggi estratti");
             assertTrue("eprel@samsung.com".equals(d.getAssistenzaEmail()) && "22/07/2026".equals(d.getDataImmissioneMercatoUE()), "Fornitore e data UE");
-            return String.format("Tutti i 25 campi SM-F976B verificati | Indice UE dichiarato=%.2f, calcolato=%.2f (Classe C)", d.getIndiceUE(), calc);
+            return String.format("Tutti i 25 campi SM-F976B estratti fedelmente | Indice UE=%.2f, Classe UE=%s (nessun ricalcolo)", d.estraiIndice(), d.getClasseRiparabilitaUE());
         });
 
-        runTest("UT-14", "UNIT", "Rifiuto dispositivi non Android o con sotto-punteggi UE incoerenti", "RF-02, RNF-07", () -> {
+        runTest("UT-14", "UNIT", "Rifiuto dispositivi non Android/Smartphone e sola estrazione (nessun calcolo) di indice/classe UE", "RF-02, RNF-07", () -> {
             String nonAndroid = "{\"marchio\":\"Apple\",\"identificativoModello\":\"iPhone 16\",\"tipoDispositivo\":\"Smartphone\",\"sistemaOperativo\":\"iOS\",\"indiceUE\":3.20}";
             assertThrows(IllegalArgumentException.class, () -> DigitalProductPassport.daQrPayload(UUID.randomUUID(), nonAndroid), "Doveva rifiutare iOS");
-            String incoerente = "{\"marchio\":\"Test\",\"identificativoModello\":\"X1\",\"tipoDispositivo\":\"Smartphone\",\"sistemaOperativo\":\"Android\",\"indiceUE\":4.80,\"punteggioProfonditaSmontaggio\":1.50,\"punteggioElementiFissaggio\":1.50,\"punteggioTipoAttrezzi\":1.50,\"punteggioPezziRicambio\":1.50,\"punteggioAggiornamentiSoftware\":1.50,\"punteggioInfoRiparazione\":1.50}";
-            assertThrows(IllegalArgumentException.class, () -> DigitalProductPassport.daQrPayload(UUID.randomUUID(), incoerente), "Doveva rifiutare sotto-punteggi incoerenti");
-            return "Dispositivi non Android e indici UE contraffatti/incoerenti respinti";
+            String tablet = "{\"marchio\":\"Samsung\",\"identificativoModello\":\"Tab S9\",\"tipoDispositivo\":\"Tablet\",\"sistemaOperativo\":\"Android\",\"indiceUE\":3.20}";
+            assertThrows(IllegalArgumentException.class, () -> DigitalProductPassport.daQrPayload(UUID.randomUUID(), tablet), "Doveva rifiutare Tablet");
+            String senzaClasse = "{\"marchio\":\"Test\",\"identificativoModello\":\"X1\",\"tipoDispositivo\":\"Smartphone\",\"sistemaOperativo\":\"Android\",\"indiceUE\":3.80}";
+            DigitalProductPassport dNoClass = DigitalProductPassport.daQrPayload(UUID.randomUUID(), senzaClasse);
+            assertTrue(dNoClass.getClasseRiparabilitaUE() == null && Math.abs(dNoClass.estraiIndice() - 3.80f) < 0.001f,
+                    "La classe UE assente non deve essere calcolata automaticamente");
+            String estrattoRaw = "{\"marchio\":\"Test\",\"identificativoModello\":\"X2\",\"tipoDispositivo\":\"Smartphone\",\"sistemaOperativo\":\"Android\",\"indiceUE\":2.78,\"classeRiparabilitaUE\":\"B\",\"punteggioProfonditaSmontaggio\":1.50,\"punteggioElementiFissaggio\":1.50,\"punteggioTipoAttrezzi\":1.50,\"punteggioPezziRicambio\":1.50,\"punteggioAggiornamentiSoftware\":1.50,\"punteggioInfoRiparazione\":1.50}";
+            DigitalProductPassport dRaw = DigitalProductPassport.daQrPayload(UUID.randomUUID(), estrattoRaw);
+            assertTrue(Math.abs(dRaw.estraiIndice() - 2.78f) < 0.001f && "B".equals(dRaw.getClasseRiparabilitaUE()),
+                    "Indice UE e classe UE devono essere estratti tali e quali senza ricalcolo");
+            return "Non Android/Smartphone rifiutati; indice UE e classe UE estratti senza alcun calcolo";
         });
 
         runTest("UT-15", "UNIT", "Persistenza e ricarica JSONB dei 25 campi EPREL su RepositoryPostgreSQL", "RF-03, RF-04", () -> {
