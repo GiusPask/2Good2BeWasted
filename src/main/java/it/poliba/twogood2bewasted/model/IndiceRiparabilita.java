@@ -12,7 +12,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Calcolo dell'Indice di Riparabilità R conforme a Regolamento (UE) 2023/1669, EN 45554:2020 e 64_Diagrammi-UML p.13.
+ * Calcolo dell'Indice di Riparabilità R conforme a Regolamento (UE) 2023/1669, EN 45554:2020.
  *
  * Formula:
  *   - Se SCHEDA_MADRE ha gravità >= 0.80 => R = 1.00 direttamente (non riparabile convenientemente)
@@ -46,7 +46,7 @@ public class IndiceRiparabilita {
     private final AnalisiComputerVision analisiCV;
     private String txSignature;
 
-    public IndiceRiparabilita() {
+    public IndiceRiparabilita() {     // Costruttore di default per test
         this(new AnalisiComputerVision());
     }
 

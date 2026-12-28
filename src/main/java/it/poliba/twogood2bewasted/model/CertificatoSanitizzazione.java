@@ -22,7 +22,7 @@ public class CertificatoSanitizzazione {
     private String cidIPFSCertificato;
     private String hashSHA256Certificato;
     private long dataEsecuzione;
-    private int durataMinuti = 18;
+    private int durataMinuti = 18;  // Durata stimata di wiping per un dispositivo medio (CU-09 3a, RNF-02)
     private boolean guastiHardware;
     private boolean datiResidui;
     private int badSectorsRilevati;
@@ -34,10 +34,6 @@ public class CertificatoSanitizzazione {
 
     public CertificatoSanitizzazione() {
         this.idCertificato = UUID.randomUUID();
-    }
-
-    public boolean eseguiDataWiping(UUID codiceUnivoco) {
-        return eseguiDataWiping(codiceUnivoco, 18, false, false, 0);
     }
 
     /**

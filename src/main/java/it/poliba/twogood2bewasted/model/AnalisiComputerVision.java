@@ -100,10 +100,6 @@ public class AnalisiComputerVision {
     /**
      * Analizza una singola immagine restituendo la gravità massima del difetto (o 0.0 se integra).
      */
-    public float analizzaComponente(String cidIPFSImmagini, byte[] immagine) {
-        return analizzaComponente(null, cidIPFSImmagini, immagine);
-    }
-
     public float analizzaComponente(Componente componente, String cidIPFSImmagini, byte[] immagine) {
         this.cidIPFSImmagini = cidIPFSImmagini;
         this.dataAnalisi = System.currentTimeMillis();
@@ -117,7 +113,7 @@ public class AnalisiComputerVision {
                     gHitl >= 0.70f ? "DIFETTO_GRAVE_HITL" : (gHitl >= 0.25f ? "DIFETTO_LIEVE_HITL" : "INTEGRO_HITL"),
                     gHitl,
                     0.99f,
-                    new int[]{18, 18, 222, 142},
+                    new int[]{18, 18, 222, 142},  // Bounding box fittizia per HITL, non rilevata da immagine reale
                     true,
                     nota
             ));
@@ -238,7 +234,7 @@ public class AnalisiComputerVision {
         }
     }
 
-    private String tryReadMarker(byte[] bytes) {
+    private String tryReadMarker(byte[] bytes) {  // Marker testuale per immagini
         if (bytes.length > 64) return null;
         String s = new String(bytes, StandardCharsets.UTF_8).trim();
         if (s.startsWith("GRAVITA:")) {

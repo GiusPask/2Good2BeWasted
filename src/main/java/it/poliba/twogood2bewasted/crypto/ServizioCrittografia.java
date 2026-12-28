@@ -165,7 +165,7 @@ public class ServizioCrittografia {
 
     public byte derivaBump(String programId, String... seeds) {
         String hex = calcolaHashSHA256(programId + ":" + String.join(":", seeds));
-        return (byte) (255 - (Integer.parseInt(hex.substring(0, 2), 16) % 16));
+        return (byte) (255 - (Integer.parseInt(hex.substring(0, 2), 16) % 16));    // Bump deterministico tra 0 e 15 per evitare collisioni PDA versione demo
     }
 
     public String hashPassword(String rawPassword) {

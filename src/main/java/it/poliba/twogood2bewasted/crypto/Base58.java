@@ -13,7 +13,7 @@ public final class Base58 {
     static {
         Arrays.fill(INDEXES, -1);
         for (int i = 0; i < ALPHABET.length; i++) {
-            INDEXES[ALPHABET[i]] = i;
+            INDEXES[ALPHABET[i]] = i; // Mappa caratteri Base58 a indici per decodifica convertendo char in int (ASCII) e usando come indice nell'array INDEXES.
         }
     }
 

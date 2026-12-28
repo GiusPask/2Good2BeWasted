@@ -69,13 +69,6 @@ public class Attore {
         this.timestampCreazione = System.currentTimeMillis();
     }
 
-    public boolean autentica() {
-        return idAttore != null
-                && username != null && !username.isBlank()
-                && publicKeySolana != null && !publicKeySolana.isBlank()
-                && password != null && !password.isBlank();
-    }
-
     public boolean autentica(String rawPassword, ServizioCrittografia crypto, SmartContractRegistration scRegistration) {
         if (rawPassword == null || crypto == null) {
             return false;
@@ -84,7 +77,7 @@ public class Attore {
         if (!pwdOk) {
             return false;
         }
-        if (scRegistration == null) {
+        if (scRegistration == null) {   // Se non è disponibile il servizio di registrazione on-chain, si assume che l'autenticazione locale sia sufficiente (es. test unitari).
             return true;
         }
         return scRegistration.verificaRuoloOnChain(this.publicKeySolana, this.ruolo);
