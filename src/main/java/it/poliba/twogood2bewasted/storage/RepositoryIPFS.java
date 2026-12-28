@@ -45,10 +45,6 @@ public class RepositoryIPFS {
         return Base58.encode(multihash);
     }
 
-    public synchronized String caricaFile(byte[] dati) {
-        return caricaFile(dati, "application/octet-stream");
-    }
-
     public synchronized String caricaFile(byte[] dati, String mimeType) {
         if (dati == null || dati.length == 0) {
             throw new IllegalArgumentException("Impossibile caricare un file vuoto su IPFS");
