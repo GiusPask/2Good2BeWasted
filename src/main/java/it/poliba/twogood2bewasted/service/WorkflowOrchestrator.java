@@ -324,6 +324,9 @@ public class WorkflowOrchestrator {
             int badSectors) {
         verificaPermesso(operatore, "GESTISCI_WIPING");
         DispositivoAndroid dev = requireDispositivo(codiceUnivoco);
+        if (dev.getStato() != StatoDispositivo.IN_VERIFICA) {
+            throw new IllegalStateException("Il dispositivo deve essere IN_VERIFICA prima del Data Wiping (attuale: " + dev.getStato() + ")");
+        }
         CertificatoSanitizzazione cert = new CertificatoSanitizzazione();
         boolean ok = cert.eseguiDataWiping(codiceUnivoco, durataMinuti, guastoHardware, residuiDati, badSectors);
         dev.setCertificatoSanitizzazione(cert);

@@ -533,6 +533,7 @@ public class ValidationTestSuite {
 
             // Verifica che il keypair Ed25519 ricaricato possa firmare una nuova transazione Solana
             DispositivoAndroid dev2 = orch2.conferisciDispositivo(u2, qr, q);
+            orch2.confermaRicezione(prom2, dev2.getCodiceUnivoco());
             CertificatoSanitizzazione c2 = orch2.eseguiDataWipingECertifica(prom2, dev2.getCodiceUnivoco(), 11, false, false, 0);
             assertTrue(c2.getTxSignature() != null && !c2.getTxSignature().isBlank(), "Firma post-riavvio fallita");
 
@@ -910,6 +911,12 @@ public class ValidationTestSuite {
             String qr = "{\"titolo\":\"Galaxy S24\",\"marca\":\"Samsung\",\"modello\":\"SM-S921B\",\"annoProduzione\":2024,\"indiceUE\":4.00}";
             String q = "{\"accensione\":\"NO\",\"schermo\":\"INTEGRO\",\"batteria\":\"BUONO\",\"schedaMadre\":\"DANNEGGIATA\",\"sensori\":\"OK\"}";
             DispositivoAndroid dev = orch.conferisciDispositivo(utente, qr, q);
+
+            // 0) Con stato REGISTRATO (!= IN_VERIFICA), il Data Wiping deve essere rifiutato
+            assertThrows(IllegalStateException.class,
+                    () -> orch.eseguiDataWipingECertifica(op, dev.getCodiceUnivoco(), 10, false, false, 0),
+                    "Data Wiping deve essere rifiutato se stato != IN_VERIFICA");
+
             orch.confermaRicezione(op, dev.getCodiceUnivoco());
 
             Map<Componente, byte[]> imgs = DemoImageFactory.generaSetCompleto(DemoImageFactory.LivelloDanno.INTEGRO, Map.of());
@@ -1031,10 +1038,12 @@ public class ValidationTestSuite {
             String q = "{\"accensione\":\"SI\",\"schermo\":\"INTEGRO\",\"batteria\":\"BUONO\",\"schedaMadre\":\"INTEGRO\",\"sensori\":\"OK\"}";
 
             DispositivoAndroid dOk = orch.conferisciDispositivo(u, qr, q);
+            orch.confermaRicezione(o, dOk.getCodiceUnivoco());
             CertificatoSanitizzazione cOk = orch.eseguiDataWipingECertifica(o, dOk.getCodiceUnivoco(), 28, false, false, 0);
             assertTrue(!cOk.isOltreTempoStimato(), "28 min deve essere conforme");
 
             DispositivoAndroid dSlow = orch.conferisciDispositivo(u, qr, q);
+            orch.confermaRicezione(o, dSlow.getCodiceUnivoco());
             CertificatoSanitizzazione cSlow = orch.eseguiDataWipingECertifica(o, dSlow.getCodiceUnivoco(), 42, false, false, 0);
             assertTrue(cSlow.isOltreTempoStimato(), "42 min deve attivare flag oltreTempoStimato");
             boolean alerted = orch.listNotifiche().stream()
