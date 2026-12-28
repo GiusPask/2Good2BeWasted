@@ -2,6 +2,7 @@ package it.poliba.twogood2bewasted.api;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import it.poliba.twogood2bewasted.blockchain.PdaRecord;
 import it.poliba.twogood2bewasted.model.Attore;
 import it.poliba.twogood2bewasted.model.CertificatoSanitizzazione;
 import it.poliba.twogood2bewasted.model.DigitalProductPassport;
@@ -226,6 +227,15 @@ public class WebServer {
                         CertificatoSanitizzazione cert = orchestrator.eseguiDataWipingECertifica(actor, id, durata, guasto, residui, bad);
                         sendJson(ex, 200, cert.toMap());
                     }
+                    case "guasto-loop-b" -> {
+                        requireRoles(actor, RuoloAttore.OPERATORE);
+                        Map<String, Object> body = readJson(ex);
+                        IndiceRiparabilita idx = orchestrator.instradaLoopBPerGuastoHardware(actor, id, str(body, "motivo"));
+                        sendJson(ex, 200, Map.of(
+                                "indice", idx.toMap(),
+                                "dispositivo", orchestrator.requireDispositivo(id).toMap()
+                        ));
+                    }
                     case "cv-analisi" -> {
                         requireRoles(actor, RuoloAttore.OPERATORE);
                         Map<String, Object> body = readJson(ex);
@@ -392,12 +402,15 @@ public class WebServer {
         for (DispositivoAndroid d : orchestrator.listDispositivi()) {
             if (d.getCertificatoSanitizzazione() != null && d.getCertificatoSanitizzazione().getCidIPFSCertificato() != null) {
                 int min = d.getCertificatoSanitizzazione().getDurataMinuti();
+                String certLabel = d.getCertificatoSanitizzazione().isDistruzioneFisica()
+                        ? "Certificato NIST SP 800-88 Destroy (Distruzione Fisica)"
+                        : "Certificato NIST SP 800-88 (" + min + " min)";
                 mergeCidAssociation(cidIndex,
                         d.getCertificatoSanitizzazione().getCidIPFSCertificato(),
                         d,
                         null,
                         null,
-                        "Certificato NIST SP 800-88 (" + min + " min)");
+                        certLabel);
             }
             if (d.getAnalisiComputerVision() != null && d.getAnalisiComputerVision().getCidIPFSImmagini() != null) {
                 mergeCidAssociation(cidIndex,
@@ -406,6 +419,16 @@ public class WebServer {
                         null,
                         null,
                         "Bundle 6 Immagini CV + Report");
+            } else {
+                PdaRecord pdaRec = orchestrator.getScWasteManagement().leggiStatoPDA(d.getCodiceUnivoco().toString());
+                if (pdaRec != null && pdaRec.getIpfsImgCid() != null) {
+                    mergeCidAssociation(cidIndex,
+                            pdaRec.getIpfsImgCid(),
+                            d,
+                            null,
+                            null,
+                            "Report Guasto Hardware → Loop B");
+                }
             }
             for (int i = 0; i < ordine.size(); i++) {
                 Componente c = ordine.get(i);

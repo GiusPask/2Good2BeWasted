@@ -282,7 +282,7 @@ function renderUserDevices(devices) {
           <div class="meta-box"><span class="meta-k">DPP UE 2023/1669</span><span class="meta-v">${dpp ? `EPREL ${esc(dpp.numeroRegistrazioneEPREL || "n/d")} · Cl. ${esc(dpp.classeRiparabilitaUE || "—")} (${fmtNumIt(dpp.indiceUE)})` : "—"}</span></div>
           <div class="meta-box"><span class="meta-k">Esito / Indice R</span><span class="meta-v">${idx ? `${fmtNumIt(idx.valoreR)} (${esc(idx.classeAssegnata)})` : "In elaborazione"}</span></div>
           <div class="meta-box"><span class="meta-k">Destinazione</span><span class="meta-v">${idx ? (idx.percorso.includes("LOOP_A") ? "Loop A — Ricondizionato" : "Loop B — Riciclo materie") : "In attesa"}</span></div>
-          <div class="meta-box"><span class="meta-k">Cancellazione Dati NIST</span><span class="meta-v">${cert?.wipingSuperato ? `Certificata (${cert.durataMinuti} min)` : "In attesa"}</span></div>
+          <div class="meta-box"><span class="meta-k">Cancellazione Dati NIST</span><span class="meta-v">${cert?.distruzioneFisica ? "Distruzione fisica (NIST Destroy)" : cert?.wipingSuperato ? `Certificata (${cert.durataMinuti} min)` : cert?.guastiHardware ? "Guasto HW — in attesa distruzione fisica" : "In attesa"}</span></div>
         </div>
         ${d.spedizione?.numeroTracking ? `<div class="muted">Spedizione: <strong>${esc(d.spedizione.corriere)}</strong> · ${esc(d.spedizione.numeroTracking)}</div>` : ""}
         ${d.noteEsito ? `<div class="muted"><strong>Esito finale:</strong> ${esc(d.noteEsito)}</div>` : ""}
@@ -318,6 +318,13 @@ function updateOpStatus() {
   $("opDeviceStatus").innerHTML = d
     ? `Stato attuale: ${fmtStateBadge(d.stato)} · EPREL: <strong>${esc(d.dpp?.numeroRegistrazioneEPREL || "n/d")}</strong> · PDA: <span class="mono">${esc(d.pdaSolana)}</span>`
     : "Nessun dispositivo in coda.";
+  const hwBox = $("hwFaultBox");
+  if (hwBox) {
+    const showHwFault = !!(d && d.stato === "IN_VERIFICA"
+      && d.certificatoSanitizzazione?.guastiHardware
+      && !d.certificatoSanitizzazione?.wipingSuperato);
+    hwBox.classList.toggle("hidden", !showHwFault);
+  }
 }
 
 function formatBytes(bytes) {
@@ -652,7 +659,8 @@ function renderLoopB(devices) {
           </div>
           ${fmtStateBadge(d.stato)}
         </div>
-        ${idx?.regolaCriticaSchedaMadreAttivata ? `<div class="verify-box verify-fail" style="margin:8px 0"><strong>Regola critica Scheda Madre:</strong> gravità ≥ 0,80 → avviato direttamente al recupero materie prime critiche.</div>` : ""}
+        ${idx?.regolaCriticaSchedaMadreAttivata && !d.certificatoSanitizzazione?.guastiHardware ? `<div class="verify-box verify-fail" style="margin:8px 0"><strong>Regola critica Scheda Madre:</strong> gravità ≥ 0,80 → avviato direttamente al recupero materie prime critiche.</div>` : ""}
+        ${d.certificatoSanitizzazione?.guastiHardware ? `<div class="verify-box verify-fail" style="margin:8px 0"><strong>Guasto hardware da Fase 2 (CU-09 2a):</strong> dispositivo instradato direttamente a Loop B senza analisi CV. Al completamento del recupero verrà emesso automaticamente il certificato di distruzione fisica <strong>NIST SP 800-88 Destroy</strong> notarizzato su IPFS e Solana.</div>` : ""}
         <div class="muted" style="margin:6px 0">
           Batteria DPP: <strong>${d.dpp?.capacitaNominaleBatteriaMah ?? "n/d"} mAh</strong> · Sostituibile utente: <strong>${fmtBool(d.dpp?.batteriaSostituibileUtente)}</strong>
         </div>
@@ -1321,7 +1329,27 @@ $("btnWiping").addEventListener("click", async () => {
     });
     showToast(`Data Wiping certificato e notarizzato! CID: ${cert.cidIPFSCertificato.slice(0, 12)}…`);
     await refreshWorkspace();
-  } catch (e) { showToast(e.message, true); }
+  } catch (e) {
+    showToast(e.message, true);
+    await refreshWorkspace();
+  }
+});
+
+$("btnGuastoLoopB").addEventListener("click", async () => {
+  try {
+    const id = $("opDeviceId").value;
+    if (!id) return showToast("Seleziona un dispositivo in lavorazione.", true);
+    const motivo = $("hwFaultMotivo").value.trim();
+    await api(`/api/devices/${id}/guasto-loop-b`, {
+      method: "POST",
+      body: JSON.stringify({ motivo }),
+    });
+    $("hwFaultMotivo").value = "";
+    showToast("Dispositivo instradato direttamente a Loop B per guasto hardware (R=1,00, CLASSE_E).");
+    await refreshWorkspace();
+  } catch (e) {
+    showToast(e.message, true);
+  }
 });
 
 $("btnCvModeUpload").addEventListener("click", () => setCvMode("UPLOAD"));

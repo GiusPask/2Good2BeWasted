@@ -28,6 +28,7 @@ public class CertificatoSanitizzazione {
     private int badSectorsRilevati;
     private boolean wipingSuperato;
     private boolean oltreTempoStimato;
+    private boolean distruzioneFisica;
     private String pdaSolana;
     private String txSignature;
     private List<String> supportiSanitizzati = List.of("RAM", "NAND_FLASH", "SIM", "SD");
@@ -70,6 +71,21 @@ public class CertificatoSanitizzazione {
     }
 
     /**
+     * Finalizza la distruzione fisica dei supporti di memoria in Loop B (NIST SP 800-88 Destroy)
+     * a seguito di guasto hardware rilevato in Fase 2 (CU-09 2a).
+     */
+    public void registraDistruzioneFisica(UUID codiceUnivoco) {
+        this.codiceUnivocoDispositivo = codiceUnivoco;
+        this.dataEsecuzione = System.currentTimeMillis();
+        this.metodo = "Physical Destruction (NIST SP 800-88 Destroy)";
+        this.guastiHardware = true;
+        this.datiResidui = false;
+        this.distruzioneFisica = true;
+        this.wipingSuperato = true;
+        this.oltreTempoStimato = false;
+    }
+
+    /**
      * Serializza il certificato privo di dati personali in chiaro (GDPR Art. 17 / RNF-05).
      */
     public byte[] generaCertificato() {
@@ -81,6 +97,8 @@ public class CertificatoSanitizzazione {
         doc.put("codiceUnivocoPratica", codiceUnivocoDispositivo != null ? codiceUnivocoDispositivo.toString() : null);
         doc.put("standard", standard);
         doc.put("metodo", metodo);
+        doc.put("modalitaSanitizzazione", distruzioneFisica ? "PHYSICAL_DESTRUCTION_LOOP_B" : "LOGICAL_CRYPTO_PURGE");
+        doc.put("guastoHardwareRilevato", guastiHardware);
         doc.put("supportiSanitizzati", supportiSanitizzati);
         doc.put("durataMinuti", durataMinuti);
         doc.put("conformeTempoRNF02", !oltreTempoStimato);
@@ -103,6 +121,7 @@ public class CertificatoSanitizzazione {
         m.put("badSectorsRilevati", badSectorsRilevati);
         m.put("wipingSuperato", wipingSuperato);
         m.put("oltreTempoStimato", oltreTempoStimato);
+        m.put("distruzioneFisica", distruzioneFisica);
         m.put("supportiSanitizzati", supportiSanitizzati);
         m.put("cidIPFSCertificato", cidIPFSCertificato);
         m.put("hashSHA256Certificato", hashSHA256Certificato);
@@ -126,6 +145,7 @@ public class CertificatoSanitizzazione {
     public int getBadSectorsRilevati() { return badSectorsRilevati; }
     public boolean isWipingSuperato() { return wipingSuperato; }
     public boolean isOltreTempoStimato() { return oltreTempoStimato; }
+    public boolean isDistruzioneFisica() { return distruzioneFisica; }
     public String getPdaSolana() { return pdaSolana; }
     public void setPdaSolana(String pdaSolana) { this.pdaSolana = pdaSolana; }
     public String getTxSignature() { return txSignature; }

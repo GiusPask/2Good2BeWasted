@@ -364,6 +364,81 @@ public class WorkflowOrchestrator {
         return cert;
     }
 
+    /**
+     * Instrada direttamente a Loop B un dispositivo in stato IN_VERIFICA su cui
+     * la Fase 2 ha rilevato un guasto hardware (CU-09 2a), evitando l'analisi CV.
+     * Il report caricato su IPFS e i dati ancorati su Solana NON contengono PII (RNF-05).
+     */
+    public IndiceRiparabilita instradaLoopBPerGuastoHardware(Attore operatore, UUID codiceUnivoco, String motivo) {
+        verificaPermesso(operatore, "GESTISCI_WIPING");
+        DispositivoAndroid dev = requireDispositivo(codiceUnivoco);
+        if (dev.getStato() != StatoDispositivo.IN_VERIFICA) {
+            throw new IllegalStateException("Il dispositivo deve essere in stato IN_VERIFICA per l'instradamento diretto a Loop B (attuale: " + dev.getStato() + ")");
+        }
+        CertificatoSanitizzazione cert = dev.getCertificatoSanitizzazione();
+        if (cert == null || !cert.isGuastiHardware()) {
+            throw new IllegalStateException("Instradamento diretto a Loop B consentito solo dopo rilevamento di guasto hardware in Fase 2 (CU-09 2a)");
+        }
+
+        Float indiceUE = (dev.getDpp() != null) ? postgresRepo.recuperaIndice(dev.getDpp().getUuid()) : null;
+        if (indiceUE == null && dev.getDpp() != null) {
+            indiceUE = dev.getDpp().estraiIndice();
+        }
+        if (indiceUE == null || indiceUE < 1.00f || indiceUE > 5.00f) {
+            indiceUE = 1.00f;
+        }
+
+        IndiceRiparabilita indice = new IndiceRiparabilita();
+        float valoreR = indice.calcolaDaGravita(Map.of(Componente.SCHEDA_MADRE, 1.0f), indiceUE);
+
+        Map<String, Object> report = new LinkedHashMap<>();
+        report.put("tipo", "REPORT_GUASTO_HARDWARE_LOOP_B");
+        report.put("codiceUnivocoPratica", codiceUnivoco.toString());
+        report.put("riferimentoCU", "CU-09 2a");
+        report.put("valoreR", valoreR);
+        report.put("classeAssegnata", indice.getClasseAssegnata().name());
+        report.put("percorso", indice.getPercorso().name());
+        report.put("sanitizzazioneRichiesta", "NIST SP 800-88 Destroy (Distruzione fisica supporti in Loop B)");
+        report.put("timestampEpochMs", System.currentTimeMillis());
+
+        byte[] reportBytes = JsonUtil.prettyPrint(report).getBytes(StandardCharsets.UTF_8);
+        String cidReport = ipfsRepo.caricaFile(reportBytes, "application/json");
+        String hashReport = crypto.calcolaHashSHA256(reportBytes);
+
+        KeyPair opKp = keyPairsByUsername.get(operatore.getUsername().toLowerCase());
+        String pda = scWasteManagement.derivaDevicePDA(codiceUnivoco.toString());
+        String txSig = scWasteManagement.registraAnalisiEInstrada(
+                codiceUnivoco.toString(),
+                cidReport,
+                hashReport,
+                valoreR,
+                indice.getClasseAssegnata(),
+                indice.getPercorso(),
+                pda,
+                opKp.getPrivate(),
+                opKp.getPublic()
+        );
+        indice.setTxSignature(txSig);
+        dev.setIndiceRiparabilita(indice);
+        dev.setPdaSolana(pda);
+        dev.aggiornaStato(StatoDispositivo.INSTRADATO_LOOP_B);
+
+        String motivoClean = (motivo != null && !motivo.isBlank()) ? motivo.trim() : null;
+        String dettaglioMotivo = motivoClean != null ? " — Motivo: " + motivoClean : "";
+        dev.aggiungiEventoTimeline("Instradamento diretto a Loop B per guasto hardware (CU-09 2a)" + dettaglioMotivo
+                + ". Report CID: " + cidReport.substring(0, Math.min(12, cidReport.length())) + "...");
+
+        aggiungiNotifica("AMMINISTRATORE", "WARNING", "Instradamento diretto Loop B (Guasto HW)",
+                "Il dispositivo " + dev.getModello() + " (" + codiceUnivoco + ") è stato instradato direttamente a Loop B per guasto HW"
+                        + dettaglioMotivo + ".",
+                codiceUnivoco);
+        aggiungiNotifica("RICICLATORE_LOOP_B", "INFO", "Nuovo dispositivo Loop B (Guasto HW — NIST Destroy)",
+                dev.getModello() + " (" + indice.getClasseAssegnata() + ", R=" + valoreR
+                        + ") instradato direttamente per guasto hardware: richiesta distruzione fisica dei supporti di memoria.",
+                codiceUnivoco);
+        return indice;
+    }
+
     // ---- FASE 3: Computer Vision YOLOv8/HITL, Indice R e Instradamento (CU-12..CU-16) ----
 
     public IndiceRiparabilita eseguiAnalisiCVeInstrada(
@@ -373,7 +448,7 @@ public class WorkflowOrchestrator {
             Map<Componente, Float> hitlOverrides) {
         verificaPermesso(operatore, "ESEGUI_CV");
         DispositivoAndroid dev = requireDispositivo(codiceUnivoco);
-        if (dev.getStato() != StatoDispositivo.SANITIZZATO && dev.getStato() != StatoDispositivo.IN_VERIFICA) {
+        if (dev.getStato() != StatoDispositivo.SANITIZZATO) {
             throw new IllegalStateException("Il dispositivo deve essere SANITIZZATO prima dell'analisi CV (attuale: " + dev.getStato() + ")");
         }
 
@@ -463,6 +538,25 @@ public class WorkflowOrchestrator {
                     dev, esitoPositivo, note, kp.getPrivate(), kp.getPublic(), scWasteManagement);
         } else if (dev.getStato() == StatoDispositivo.INSTRADATO_LOOP_B) {
             verificaPermesso(esecutore, "REGISTRA_RICICLO");
+            if (esitoPositivo) {
+                CertificatoSanitizzazione cert = dev.getCertificatoSanitizzazione();
+                if (cert != null && cert.isGuastiHardware() && !cert.isWipingSuperato()) {
+                    cert.registraDistruzioneFisica(codiceUnivoco);
+                    byte[] certBytes = cert.generaCertificato();
+                    String cid = ipfsRepo.caricaCertificato(cert.getIdCertificato(), certBytes);
+                    String hash = crypto.calcolaHashSHA256(certBytes);
+                    cert.setCidIPFSCertificato(cid);
+                    cert.setHashSHA256Certificato(hash);
+                    String pda = scDataDestruction.derivaDevicePDA(codiceUnivoco.toString());
+                    String certTxSig = scDataDestruction.emettiCertificatoOnChain(
+                            codiceUnivoco.toString(), cid, hash, pda, kp.getPrivate(), kp.getPublic());
+                    cert.setPdaSolana(pda);
+                    cert.setTxSignature(certTxSig);
+                    dev.setPdaSolana(pda);
+                    dev.aggiungiEventoTimeline("Distruzione fisica supporti di memoria certificata (NIST SP 800-88 Destroy). CID: "
+                            + cid.substring(0, Math.min(12, cid.length())) + "...");
+                }
+            }
             txSig = ((Riciclatore) esecutore).registraRecuperoMateriali(
                     dev, esitoPositivo, note, kp.getPrivate(), kp.getPublic(), scWasteManagement);
         } else {
@@ -470,9 +564,12 @@ public class WorkflowOrchestrator {
         }
 
         if (esitoPositivo) {
+            String riepilogo = dev.getIndiceRiparabilita() != null
+                    ? (dev.getIndiceRiparabilita().getClasseAssegnata() + ", R=" + dev.getIndiceRiparabilita().getValoreR())
+                    : "Loop B";
             aggiungiNotifica(dev.getOwnerUsername(), "SUCCESS", "Lavorazione completata!",
-                    "Il tuo " + dev.getModello() + " ha completato il ciclo (" + dev.getIndiceRiparabilita().getClasseAssegnata()
-                            + ", R=" + dev.getIndiceRiparabilita().getValoreR() + "). Verifica il certificato in-app.",
+                    "Il tuo " + dev.getModello() + " ha completato il ciclo (" + riepilogo
+                            + "). Verifica il certificato in-app.",
                     codiceUnivoco);
         } else {
             aggiungiNotifica("AMMINISTRATORE", "ERROR", "Esito negativo " + dev.getStato().name(),

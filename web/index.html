@@ -203,6 +203,17 @@
             <div class="actions">
               <button class="btn btn-primary" id="btnWiping">2. Esegui Wiping &amp; Notarizza su Solana</button>
             </div>
+            <div id="hwFaultBox" class="verify-box verify-fail hidden" style="margin-top:12px">
+              <strong>Guasto hardware rilevato (CU-09 2a)</strong>
+              <p style="margin:6px 0 8px">Il Data Wiping software non è eseguibile. Puoi instradare il dispositivo direttamente a <strong>Loop B</strong> (<code>R = 1,00</code>, <code>CLASSE_E</code>) per la distruzione fisica dei supporti (NIST SP 800-88 Destroy).</p>
+              <div class="form-row">
+                <label for="hwFaultMotivo">Motivo guasto hardware (opzionale)</label>
+                <input id="hwFaultMotivo" type="text" placeholder="es. Scheda madre in corto / NAND illeggibile" />
+              </div>
+              <div class="actions" style="margin-top:8px">
+                <button class="btn btn-danger" id="btnGuastoLoopB">Instrada direttamente a Loop B (Guasto HW)</button>
+              </div>
+            </div>
           </div>
 
           <div class="card">

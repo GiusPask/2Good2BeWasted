@@ -900,6 +900,93 @@ public class ValidationTestSuite {
                 server.stop();
             }
         });
+
+        runTest("E2E-10", "E2E", "Controllo rigido CV solo SANITIZZATO e instradamento diretto Loop B per guasto HW (NIST Destroy)", "CU-09 2a, CU-14, CU-18, CU-20, RNF-05", () -> {
+            WorkflowOrchestrator orch = new WorkflowOrchestrator(tmpBase.resolve("e2e10"));
+            Attore utente = orch.registraAttore("hw.utente", "hw.utente@test.it", "HwUtente99!", RuoloAttore.UTENTE);
+            Attore op = orch.registraAttore("hw.operatore", "hw.op@test.it", "HwOp99!", RuoloAttore.OPERATORE);
+            Attore ricicl = orch.registraAttore("hw.riciclatore", "hw.ric@test.it", "HwRic99!", RuoloAttore.RICICLATORE_LOOP_B);
+
+            String qr = "{\"titolo\":\"Galaxy S24\",\"marca\":\"Samsung\",\"modello\":\"SM-S921B\",\"annoProduzione\":2024,\"indiceUE\":4.00}";
+            String q = "{\"accensione\":\"NO\",\"schermo\":\"INTEGRO\",\"batteria\":\"BUONO\",\"schedaMadre\":\"DANNEGGIATA\",\"sensori\":\"OK\"}";
+            DispositivoAndroid dev = orch.conferisciDispositivo(utente, qr, q);
+            orch.confermaRicezione(op, dev.getCodiceUnivoco());
+
+            Map<Componente, byte[]> imgs = DemoImageFactory.generaSetCompleto(DemoImageFactory.LivelloDanno.INTEGRO, Map.of());
+
+            // 1) Con stato IN_VERIFICA, la CV non può più bypassare il Data Wiping
+            assertThrows(IllegalStateException.class,
+                    () -> orch.eseguiAnalisiCVeInstrada(op, dev.getCodiceUnivoco(), imgs, Map.of()),
+                    "Analisi CV deve essere rifiutata finché lo stato è IN_VERIFICA");
+
+            // 2) Senza guasto HW rilevato, instradamento diretto a Loop B deve essere rifiutato
+            assertThrows(IllegalStateException.class,
+                    () -> orch.instradaLoopBPerGuastoHardware(op, dev.getCodiceUnivoco(), "Tentativo prematuro"),
+                    "Instradamento diretto a Loop B deve essere rifiutato senza guasto HW");
+
+            // 3) Data Wiping segnala guasto HW e mantiene stato IN_VERIFICA
+            assertThrows(IllegalStateException.class,
+                    () -> orch.eseguiDataWipingECertifica(op, dev.getCodiceUnivoco(), 10, true, false, 0),
+                    "Guasto HW deve bloccare il Data Wiping");
+            assertTrue(dev.getStato() == StatoDispositivo.IN_VERIFICA, "Stato deve rimanere IN_VERIFICA dopo guasto HW");
+            assertTrue(dev.getCertificatoSanitizzazione() != null && dev.getCertificatoSanitizzazione().isGuastiHardware(),
+                    "Flag guastiHardware deve essere true");
+
+            // 4) Anche dopo il guasto HW, la CV continua a essere rifiutata
+            assertThrows(IllegalStateException.class,
+                    () -> orch.eseguiAnalisiCVeInstrada(op, dev.getCodiceUnivoco(), imgs, Map.of()),
+                    "Analisi CV deve restare bloccata dopo guasto HW");
+
+            // 5) Instradamento diretto a Loop B per guasto HW
+            IndiceRiparabilita idx = orch.instradaLoopBPerGuastoHardware(op, dev.getCodiceUnivoco(), "Cortocircuito PMIC");
+            assertTrue(Math.abs(idx.getValoreR() - 1.00f) < 0.001f, "Indice R atteso 1.00, ottenuto " + idx.getValoreR());
+            assertTrue(idx.getClasseAssegnata() == ClasseRiparabilita.CLASSE_E, "Classe attesa CLASSE_E");
+            assertTrue(idx.getPercorso() == PercorsoSmaltimento.LOOP_B_RICICLO_MATERIE_PRIME, "Percorso atteso LOOP_B");
+            assertTrue(idx.isRegolaCriticaSchedaMadreAttivata(), "Regola critica deve essere attiva");
+            assertTrue(dev.getStato() == StatoDispositivo.INSTRADATO_LOOP_B, "Stato dispositivo atteso INSTRADATO_LOOP_B");
+
+            PdaRecord pdaAfterRoute = orch.getScWasteManagement().leggiStatoPDA(dev.getCodiceUnivoco().toString());
+            assertTrue(pdaAfterRoute != null && pdaAfterRoute.getLifecycleState() == StatoDispositivo.INSTRADATO_LOOP_B,
+                    "PDA Solana deve essere aggiornato a INSTRADATO_LOOP_B");
+            String reportCid = pdaAfterRoute.getIpfsImgCid();
+            assertTrue(reportCid != null && !reportCid.isBlank(), "CID report guasto HW su IPFS mancante");
+
+            assertTrue(orch.listNotifiche().stream().anyMatch(n -> "AMMINISTRATORE".equals(n.destinatario())
+                    && n.titolo().contains("Loop B (Guasto HW)")), "Notifica AMMINISTRATORE mancante");
+            assertTrue(orch.listNotifiche().stream().anyMatch(n -> "RICICLATORE_LOOP_B".equals(n.destinatario())
+                    && n.titolo().contains("Guasto HW")), "Notifica RICICLATORE_LOOP_B mancante");
+
+            // 6) Riciclatore completa Loop B -> emissione certificato NIST SP 800-88 Destroy
+            orch.completaCicloLoop(ricicl, dev.getCodiceUnivoco(), true, "Smantellamento e distruzione fisica NAND");
+            assertTrue(dev.getStato() == StatoDispositivo.COMPLETATO, "Stato dispositivo atteso COMPLETATO");
+            PdaRecord pdaAfterComplete = orch.getScWasteManagement().leggiStatoPDA(dev.getCodiceUnivoco().toString());
+            assertTrue(pdaAfterComplete != null && pdaAfterComplete.getLifecycleState() == StatoDispositivo.COMPLETATO,
+                    "PDA Solana atteso COMPLETATO");
+
+            CertificatoSanitizzazione cert = dev.getCertificatoSanitizzazione();
+            assertTrue(cert != null && cert.isDistruzioneFisica() && cert.isWipingSuperato(),
+                    "Certificato distruzione fisica NIST Destroy non finalizzato");
+            assertTrue(cert.getCidIPFSCertificato() != null && cert.getPdaSolana() != null,
+                    "CID IPFS e PDA Solana del certificato Destroy mancanti");
+
+            // 7) Verifica integrità byte-by-byte (CU-20)
+            Map<String, Object> ver = orch.verificaIntegritaCertificato(dev.getCodiceUnivoco());
+            assertTrue(Boolean.TRUE.equals(ver.get("integro")), "Verifica integrità certificato Destroy fallita");
+
+            // 8) Audit GDPR Art. 17 / RNF-05: zero PII su IPFS e Solana
+            List<String> forbidden = List.of("hw.utente", "hw.utente@test.it", "HwUtente99!",
+                    "hw.operatore", "hw.op@test.it", "HwOp99!",
+                    "hw.riciclatore", "hw.ric@test.it", "HwRic99!");
+            String reportJson = new String(orch.getIpfsRepo().recuperaFile(reportCid), StandardCharsets.UTF_8);
+            String certJson = new String(orch.getIpfsRepo().recuperaFile(cert.getCidIPFSCertificato()), StandardCharsets.UTF_8);
+            String solanaJson = Files.readString(orch.getSolanaLedger().getLedgerFile(), StandardCharsets.UTF_8);
+            for (String pii : forbidden) {
+                assertTrue(!reportJson.contains(pii), "PII nel report guasto HW IPFS: " + pii);
+                assertTrue(!certJson.contains(pii), "PII nel certificato Destroy IPFS: " + pii);
+                assertTrue(!solanaJson.contains(pii), "PII nel ledger Solana: " + pii);
+            }
+            return "CV bloccata su IN_VERIFICA; guasto HW -> Loop B (R=1.00, CLASSE_E) -> NIST Destroy 100% integro e GDPR OK";
+        });
     }
 
     // ==================== TEST REQUISITI NON FUNZIONALI (RNF-01..RNF-07) ====================
