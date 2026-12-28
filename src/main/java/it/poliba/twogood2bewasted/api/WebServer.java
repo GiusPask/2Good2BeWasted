@@ -182,7 +182,7 @@ public class WebServer {
                 return;
             }
 
-            // ---- Elenco dispositivi filtrato per ruolo ----
+            // ---- Elenco dispositivi filtrato per utente ----
             if (path.equals("/api/devices") && method.equals("GET")) {
                 List<Map<String, Object>> list = new ArrayList<>();
                 for (DispositivoAndroid d : orchestrator.listDispositiviPerAttore(actor)) {
