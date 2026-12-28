@@ -33,10 +33,8 @@ public class IndiceRiparabilita {
     private Float valoreR;
     private List<Float> pesiW = new ArrayList<>();
     private List<Componente> componenti = Componente.ordineStandard();
-    private List<byte[]> file = new ArrayList<>();
     private ClasseRiparabilita classeAssegnata;
     private PercorsoSmaltimento percorso;
-    private Map<Componente, byte[]> fotoComponenti = new EnumMap<>(Componente.class);
     private Float indiceUE;
 
     private float dannoTotale;
@@ -80,8 +78,6 @@ public class IndiceRiparabilita {
             map.put(expected.get(i), img);
         }
         this.componenti = new ArrayList<>(componenti);
-        this.file = new ArrayList<>(immagini);
-        this.fotoComponenti = map;
         return map;
     }
 
@@ -93,7 +89,6 @@ public class IndiceRiparabilita {
             throw new IllegalArgumentException("Mappa foto incompleta: richieste tutte e 6 le componenti (CU-14 2a)");
         }
         this.indiceUE = indiceUE;
-        this.fotoComponenti = new LinkedHashMap<>(foto);
         this.gravitaPerComponente.clear();
         this.analisiCV.resetRilevazioni();
 
