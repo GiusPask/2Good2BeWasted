@@ -387,9 +387,6 @@ public class WorkflowOrchestrator {
         if (indiceUE == null && dev.getDpp() != null) {
             indiceUE = dev.getDpp().estraiIndice();
         }
-        if (indiceUE == null || indiceUE < 1.00f || indiceUE > 5.00f) {
-            indiceUE = 1.00f;
-        }
 
         IndiceRiparabilita indice = new IndiceRiparabilita();
         float valoreR = indice.calcolaDaGravita(Map.of(Componente.SCHEDA_MADRE, 1.0f), indiceUE);
@@ -718,7 +715,7 @@ public class WorkflowOrchestrator {
         return d;
     }
 
-    public List<NotificaSistema> listNotifiche() {
+    public List<NotificaSistema> listNotifiche() {     // Per debug e test, senza filtraggio RBAC
         synchronized (notifiche) {
             return new ArrayList<>(notifiche);
         }
