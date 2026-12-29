@@ -113,6 +113,7 @@ public class CertificatoSanitizzazione {
     public Map<String, Object> toMap() {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("idCertificato", idCertificato.toString());
+        m.put("codiceUnivocoDispositivo", codiceUnivocoDispositivo != null ? codiceUnivocoDispositivo.toString() : null);
         m.put("standard", standard);
         m.put("metodo", metodo);
         m.put("durataMinuti", durataMinuti);
@@ -129,6 +130,38 @@ public class CertificatoSanitizzazione {
         m.put("txSignature", txSignature);
         m.put("dataEsecuzione", dataEsecuzione);
         return m;
+    }
+
+    public static CertificatoSanitizzazione fromMap(Map<String, Object> m) {
+        CertificatoSanitizzazione c = new CertificatoSanitizzazione();
+        if (m.get("idCertificato") instanceof String s && !s.isBlank()) {
+            c.idCertificato = UUID.fromString(s);
+        }
+        if (m.get("codiceUnivocoDispositivo") instanceof String s && !s.isBlank()) {
+            c.codiceUnivocoDispositivo = UUID.fromString(s);
+        }
+        if (m.get("standard") instanceof String s && !s.isBlank()) c.standard = s;
+        if (m.get("metodo") instanceof String s && !s.isBlank()) c.metodo = s;
+        if (m.get("durataMinuti") instanceof Number n) c.durataMinuti = n.intValue();
+        if (m.get("guastiHardware") instanceof Boolean b) c.guastiHardware = b;
+        if (m.get("datiResidui") instanceof Boolean b) c.datiResidui = b;
+        if (m.get("badSectorsRilevati") instanceof Number n) c.badSectorsRilevati = n.intValue();
+        if (m.get("wipingSuperato") instanceof Boolean b) c.wipingSuperato = b;
+        if (m.get("oltreTempoStimato") instanceof Boolean b) c.oltreTempoStimato = b;
+        if (m.get("distruzioneFisica") instanceof Boolean b) c.distruzioneFisica = b;
+        if (m.get("supportiSanitizzati") instanceof List<?> list) {
+            List<String> sup = new java.util.ArrayList<>();
+            for (Object item : list) {
+                if (item != null) sup.add(String.valueOf(item));
+            }
+            if (!sup.isEmpty()) c.supportiSanitizzati = sup;
+        }
+        if (m.get("cidIPFSCertificato") instanceof String s) c.cidIPFSCertificato = s;
+        if (m.get("hashSHA256Certificato") instanceof String s) c.hashSHA256Certificato = s;
+        if (m.get("pdaSolana") instanceof String s) c.pdaSolana = s;
+        if (m.get("txSignature") instanceof String s) c.txSignature = s;
+        if (m.get("dataEsecuzione") instanceof Number n) c.dataEsecuzione = n.longValue();
+        return c;
     }
 
     public UUID getIdCertificato() { return idCertificato; }

@@ -83,6 +83,26 @@ public class QuestionarioStato {
         return m;
     }
 
+    public static QuestionarioStato fromMap(Map<String, Object> m) {
+        QuestionarioStato q = new QuestionarioStato();
+        if (m.get("idQuestionario") instanceof String s && !s.isBlank()) {
+            q.idQuestionario = UUID.fromString(s);
+        }
+        if (m.get("risposteJSON") instanceof String s) {
+            q.risposteJSON = s;
+        }
+        q.difettiDichiarati = new ArrayList<>();
+        if (m.get("difettiDichiarati") instanceof List<?> list) {
+            for (Object item : list) {
+                if (item != null) q.difettiDichiarati.add(String.valueOf(item));
+            }
+        }
+        if (m.get("dataCompilazione") instanceof Number n) {
+            q.dataCompilazione = n.longValue();
+        }
+        return q;
+    }
+
     public UUID getIdQuestionario() { return idQuestionario; }
     public String getRisposteJSON() { return risposteJSON; }
     public List<String> getDifettiDichiarati() { return new ArrayList<>(difettiDichiarati); }

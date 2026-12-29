@@ -68,6 +68,8 @@ public class WorkflowOrchestrator {
         this.scDataDestruction = new SmartContractDataDestruction(solanaLedger, crypto);
         this.scWasteManagement = new SmartContractWasteManagement(solanaLedger, crypto);
         loadUsersFromDisk();
+        loadDevicesFromDisk();
+        loadNotificationsFromDisk();
     }
 
     /**
@@ -287,6 +289,7 @@ public class WorkflowOrchestrator {
         dev.setPdaSolana(scWasteManagement.derivaDevicePDA(dev.getCodiceUnivoco().toString()));
         dev.aggiungiEventoTimeline("DPP salvato su PostgreSQL (UUID: " + dpp.getUuid() + ", Indice UE: " + dpp.getIndiceUE() + ")");
         dispositivi.put(dev.getCodiceUnivoco(), dev);
+        persistDevicesToDisk();
         return dev;
     }
 
@@ -299,6 +302,7 @@ public class WorkflowOrchestrator {
         dev.getSpedizione().registraSpedizione(tracking, corriere);
         dev.aggiornaStato(StatoDispositivo.SPEDITO);
         dev.aggiungiEventoTimeline("Pacco spedito con " + dev.getSpedizione().getCorriere() + " (tracking: " + dev.getSpedizione().getNumeroTracking() + ")");
+        persistDevicesToDisk();
         return dev;
     }
 
@@ -312,6 +316,7 @@ public class WorkflowOrchestrator {
         }
         dev.aggiornaStato(StatoDispositivo.IN_VERIFICA);
         dev.aggiungiEventoTimeline("Pacco ricevuto e verificato dall'operatore " + operatore.getUsername());
+        persistDevicesToDisk();
         return dev;
     }
 
@@ -340,12 +345,14 @@ public class WorkflowOrchestrator {
         if (!ok) {
             if (guastoHardware) {
                 dev.aggiungiEventoTimeline("Data Wiping interrotto: guasto hardware rilevato (CU-09 2a)");
+                persistDevicesToDisk();
                 aggiungiNotifica("AMMINISTRATORE", "ERROR", "Guasto HW durante Data Wiping",
                         "Impossibile avviare la sanitizzazione su " + dev.getModello() + " (" + codiceUnivoco + ").",
                         codiceUnivoco);
                 throw new IllegalStateException("Impossibile avviare il Data Wiping: guasto hardware (CU-09 2a)");
             }
             dev.aggiungiEventoTimeline("Convalida sanitizzazione rifiutata: dati residui rilevati (CU-10 1a). Ripetere wiping.");
+            persistDevicesToDisk();
             throw new IllegalStateException("Rilevati dati residui: certificato non generato, ripetere il Data Wiping (CU-10 1a)");
         }
 
@@ -364,6 +371,7 @@ public class WorkflowOrchestrator {
         dev.setPdaSolana(pda);
         dev.aggiornaStato(StatoDispositivo.SANITIZZATO);
         dev.aggiungiEventoTimeline("Data Wiping NIST SP 800-88 certificato (" + durataMinuti + " min). CID: " + cid.substring(0, 12) + "...");
+        persistDevicesToDisk();
         return cert;
     }
 
@@ -427,6 +435,7 @@ public class WorkflowOrchestrator {
         String dettaglioMotivo = motivoClean != null ? " — Motivo: " + motivoClean : "";
         dev.aggiungiEventoTimeline("Instradamento diretto a Loop B per guasto hardware (CU-09 2a)" + dettaglioMotivo
                 + ". Report CID: " + cidReport.substring(0, Math.min(12, cidReport.length())) + "...");
+        persistDevicesToDisk();
 
         aggiungiNotifica("AMMINISTRATORE", "WARNING", "Instradamento diretto Loop B (Guasto HW)",
                 "Il dispositivo " + dev.getModello() + " (" + codiceUnivoco + ") è stato instradato direttamente a Loop B per guasto HW"
@@ -523,6 +532,7 @@ public class WorkflowOrchestrator {
                     dev.getModello() + " (" + indice.getClasseAssegnata() + ", R=" + valoreR + ") destinato al recupero materie prime.",
                     codiceUnivoco);
         }
+        persistDevicesToDisk();
         return indice;
     }
 
@@ -576,6 +586,7 @@ public class WorkflowOrchestrator {
                     "Segnalazione su " + dev.getModello() + " (" + codiceUnivoco + "): " + note,
                     codiceUnivoco);
         }
+        persistDevicesToDisk();
         return txSig;
     }
 
@@ -629,6 +640,7 @@ public class WorkflowOrchestrator {
         tampered[tampered.length / 2] = (byte) (tampered[tampered.length / 2] ^ 0x01);
         ipfsRepo.simulaManomissioneOffChain(cert.getCidIPFSCertificato(), tampered);
         dev.aggiungiEventoTimeline("[DEMO] Simulazione manomissione di 1 bit sul certificato IPFS.");
+        persistDevicesToDisk();
     }
 
     // ---- Utility e Getter ----
@@ -641,7 +653,10 @@ public class WorkflowOrchestrator {
     }
 
     public void aggiungiNotifica(String destinatario, String livello, String titolo, String messaggio, UUID devId) {
-        notifiche.add(0, new NotificaSistema(UUID.randomUUID(), destinatario, livello, titolo, messaggio, devId, System.currentTimeMillis()));
+        synchronized (notifiche) {
+            notifiche.add(0, new NotificaSistema(UUID.randomUUID(), destinatario, livello, titolo, messaggio, devId, System.currentTimeMillis()));
+            persistNotificationsToDisk();
+        }
     }
 
     public DispositivoAndroid requireDispositivo(UUID id) {
@@ -852,6 +867,118 @@ public class WorkflowOrchestrator {
             }
         } catch (Exception e) {
             throw new IllegalStateException("Errore caricamento account utente da disco", e);
+        }
+    }
+
+    private Path getDevicesFile() {
+        return dataDir.resolve("postgres_jsonb").resolve("dispositivi.json");
+    }
+
+    private Path getNotificationsFile() {
+        return dataDir.resolve("postgres_jsonb").resolve("notifiche.json");
+    }
+
+    private synchronized void persistDevicesToDisk() {
+        if (dataDir == null) return;
+        try {
+            Path devicesFile = getDevicesFile();
+            Files.createDirectories(devicesFile.getParent());
+            List<Map<String, Object>> rows = new ArrayList<>();
+            for (DispositivoAndroid d : listDispositivi()) {
+                rows.add(d.toMap());
+            }
+            Map<String, Object> table = new LinkedHashMap<>();
+            table.put("table", "dispositivi");
+            table.put("engine", "PostgreSQL 16 JSONB (storage locale)");
+            table.put("count", rows.size());
+            table.put("rows", rows);
+            Files.writeString(devicesFile, JsonUtil.prettyPrint(table), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IllegalStateException("Impossibile salvare i dispositivi su disco", e);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private synchronized void loadDevicesFromDisk() {
+        if (dataDir == null) return;
+        Path devicesFile = getDevicesFile();
+        if (!Files.exists(devicesFile)) return;
+        try {
+            Map<String, Object> table = JsonUtil.parseObject(Files.readString(devicesFile, StandardCharsets.UTF_8));
+            if (table.get("rows") instanceof List<?> list) {
+                List<Componente> ordine = Componente.ordineStandard();
+                for (Object item : list) {
+                    if (item instanceof Map<?, ?> m) {
+                        Map<String, Object> row = (Map<String, Object>) m;
+                        DigitalProductPassport dpp = null;
+                        if (row.get("dppUuid") instanceof String dppIdStr && !dppIdStr.isBlank()) {
+                            try {
+                                dpp = postgresRepo.recuperaDPP(UUID.fromString(dppIdStr));
+                            } catch (IllegalArgumentException ignored) {}
+                        }
+                        DispositivoAndroid dev = DispositivoAndroid.fromMap(row, dpp);
+                        if (dev.getCodiceUnivoco() == null) continue;
+                        if (dev.getAnalisiComputerVision() != null
+                                && dev.getAnalisiComputerVision().getCidIPFSImmagini() != null) {
+                            List<byte[]> imgs = ipfsRepo.recuperaBundleImmagini(
+                                    dev.getAnalisiComputerVision().getCidIPFSImmagini());
+                            for (int i = 0; i < Math.min(ordine.size(), imgs.size()); i++) {
+                                byte[] img = imgs.get(i);
+                                if (img != null && img.length > 0) {
+                                    dev.salvaImmagineComponente(ordine.get(i), img);
+                                }
+                            }
+                        }
+                        dispositivi.put(dev.getCodiceUnivoco(), dev);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            throw new IllegalStateException("Errore caricamento dispositivi da disco", e);
+        }
+    }
+
+    private synchronized void persistNotificationsToDisk() {
+        if (dataDir == null) return;
+        try {
+            Path notifFile = getNotificationsFile();
+            Files.createDirectories(notifFile.getParent());
+            List<Map<String, Object>> rows = new ArrayList<>();
+            synchronized (notifiche) {
+                for (NotificaSistema n : notifiche) {
+                    rows.add(n.toMap());
+                }
+            }
+            Map<String, Object> table = new LinkedHashMap<>();
+            table.put("table", "notifiche");
+            table.put("engine", "PostgreSQL 16 JSONB (storage locale)");
+            table.put("count", rows.size());
+            table.put("rows", rows);
+            Files.writeString(notifFile, JsonUtil.prettyPrint(table), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IllegalStateException("Impossibile salvare le notifiche su disco", e);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private synchronized void loadNotificationsFromDisk() {
+        if (dataDir == null) return;
+        Path notifFile = getNotificationsFile();
+        if (!Files.exists(notifFile)) return;
+        try {
+            Map<String, Object> table = JsonUtil.parseObject(Files.readString(notifFile, StandardCharsets.UTF_8));
+            if (table.get("rows") instanceof List<?> list) {
+                synchronized (notifiche) {
+                    notifiche.clear();
+                    for (Object item : list) {
+                        if (item instanceof Map<?, ?> m) {
+                            notifiche.add(NotificaSistema.fromMap((Map<String, Object>) m));
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            throw new IllegalStateException("Errore caricamento notifiche da disco", e);
         }
     }
 

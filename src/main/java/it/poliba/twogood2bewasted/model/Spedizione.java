@@ -61,6 +61,19 @@ public class Spedizione {
         return m;
     }
 
+    public static Spedizione fromMap(Map<String, Object> m) {
+        Spedizione s = new Spedizione();
+        if (m.get("idSpedizione") instanceof String id && !id.isBlank()) {
+            s.idSpedizione = UUID.fromString(id);
+        }
+        if (m.get("corriere") instanceof String c) s.corriere = c;
+        if (m.get("numeroTracking") instanceof String t) s.numeroTracking = t;
+        if (m.get("indirizzoAzienda") instanceof String addr && !addr.isBlank()) s.indirizzoAzienda = addr;
+        if (m.get("statoConsegna") instanceof String st && !st.isBlank()) s.statoConsegna = st;
+        if (m.get("dataInvio") instanceof Number n) s.dataInvio = n.longValue();
+        return s;
+    }
+
     public UUID getIdSpedizione() { return idSpedizione; }
     public String getCorriere() { return corriere; }
     public String getNumeroTracking() { return numeroTracking; }

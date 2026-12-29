@@ -175,6 +175,35 @@ public class IndiceRiparabilita {
         return m;
     }
 
+    public static IndiceRiparabilita fromMap(Map<String, Object> m, AnalisiComputerVision analisiCV) {
+        IndiceRiparabilita idx = new IndiceRiparabilita(analisiCV);
+        if (m.get("idIndice") instanceof String s && !s.isBlank()) {
+            idx.idIndice = UUID.fromString(s);
+        }
+        if (m.get("indiceUE") instanceof Number n) idx.indiceUE = n.floatValue();
+        if (m.get("dannoTotale") instanceof Number n) idx.dannoTotale = n.floatValue();
+        if (m.get("saluteResidua") instanceof Number n) idx.saluteResidua = n.floatValue();
+        if (m.get("valoreR") instanceof Number n) idx.valoreR = n.floatValue();
+        if (m.get("classeAssegnata") instanceof String s && !s.isBlank()) {
+            idx.classeAssegnata = ClasseRiparabilita.valueOf(s);
+        }
+        if (m.get("percorso") instanceof String s && !s.isBlank()) {
+            idx.percorso = PercorsoSmaltimento.valueOf(s);
+        }
+        if (m.get("regolaCriticaSchedaMadreAttivata") instanceof Boolean b) {
+            idx.regolaCriticaSchedaMadreAttivata = b;
+        }
+        if (m.get("txSignature") instanceof String s) idx.txSignature = s;
+        if (m.get("gravitaPerComponente") instanceof Map<?, ?> gm) {
+            gm.forEach((k, v) -> {
+                if (k != null && v instanceof Number n) {
+                    idx.gravitaPerComponente.put(Componente.valueOf(String.valueOf(k)), n.floatValue());
+                }
+            });
+        }
+        return idx;
+    }
+
     public UUID getIdIndice() { return idIndice; }
     public Float getValoreR() { return valoreR; }
     public ClasseRiparabilita getClasseAssegnata() { return classeAssegnata; }

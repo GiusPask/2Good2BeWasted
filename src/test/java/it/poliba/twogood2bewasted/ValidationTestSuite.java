@@ -994,6 +994,93 @@ public class ValidationTestSuite {
             }
             return "CV bloccata su IN_VERIFICA; guasto HW -> Loop B (R=1.00, CLASSE_E) -> NIST Destroy 100% integro e GDPR OK";
         });
+
+        runTest("E2E-11", "E2E", "Persistenza e ricarica su disco di dispositivi (tutti gli stati), immagini CV e notifiche", "RF-03, RF-08, RF-12, CU-09 2a", () -> {
+            Path dir = tmpBase.resolve("e2e11");
+            WorkflowOrchestrator orch1 = new WorkflowOrchestrator(dir);
+            Attore utente = orch1.registraAttore("pd_u", "pdu@test.it", "pass123", RuoloAttore.UTENTE);
+            Attore op = orch1.registraAttore("pd_o", "pdo@test.it", "pass123", RuoloAttore.OPERATORE);
+            Attore ricond = orch1.registraAttore("pd_rc", "pdrc@test.it", "pass123", RuoloAttore.RICONDIZIONATORE_LOOP_A);
+            Attore admin = orch1.registraAttore("pd_a", "pda@test.it", "pass123", RuoloAttore.AMMINISTRATORE);
+
+            String qr = "{\"titolo\":\"Fairphone 5\",\"marca\":\"Fairphone\",\"modello\":\"FP5\",\"annoProduzione\":2024,\"indiceUE\":4.60}";
+            String q = "{\"accensione\":\"SI\",\"schermo\":\"INTEGRO\",\"batteria\":\"BUONO\",\"schedaMadre\":\"INTEGRO\",\"sensori\":\"OK\"}";
+
+            // dev1: ciclo completo Loop A -> COMPLETATO (con 6 immagini CV, certificato e notifica utente)
+            DispositivoAndroid dev1 = orch1.conferisciDispositivo(utente, qr, q);
+            orch1.registraSpedizione(utente, dev1.getCodiceUnivoco(), "DHL", "DHL11223344");
+            orch1.confermaRicezione(op, dev1.getCodiceUnivoco());
+            orch1.eseguiDataWipingECertifica(op, dev1.getCodiceUnivoco(), 15, false, false, 0);
+            IndiceRiparabilita idx1 = orch1.eseguiAnalisiCVeInstrada(op, dev1.getCodiceUnivoco(),
+                    DemoImageFactory.generaSetCompleto(DemoImageFactory.LivelloDanno.INTEGRO,
+                            Map.of(Componente.BATTERIA, DemoImageFactory.LivelloDanno.LIEVE)),
+                    Map.of());
+            orch1.completaCicloLoop(ricond, dev1.getCodiceUnivoco(), true, "Batteria sostituita e testata");
+
+            // dev2: IN_VERIFICA con guasto HW (notifica admin)
+            DispositivoAndroid dev2 = orch1.conferisciDispositivo(utente, qr, q);
+            orch1.confermaRicezione(op, dev2.getCodiceUnivoco());
+            assertThrows(IllegalStateException.class,
+                    () -> orch1.eseguiDataWipingECertifica(op, dev2.getCodiceUnivoco(), 10, true, false, 0),
+                    "Guasto HW deve bloccare il wiping");
+
+            // dev3: appena registrato (REGISTRATO)
+            DispositivoAndroid dev3 = orch1.conferisciDispositivo(utente, qr, q);
+
+            int notifCountBefore = orch1.listNotifiche().size();
+            assertTrue(notifCountBefore >= 2, "Attese almeno 2 notifiche prima del riavvio");
+
+            // Riavvio 1: ricarica da disco e verifica che seedDemoData non aggiunga dispositivi demo
+            WorkflowOrchestrator orch2 = new WorkflowOrchestrator(dir);
+            orch2.seedDemoData();
+
+            assertTrue(orch2.listDispositivi().size() == 3, "Attesi 3 dispositivi dopo riavvio, trovati " + orch2.listDispositivi().size());
+
+            DispositivoAndroid r1 = orch2.requireDispositivo(dev1.getCodiceUnivoco());
+            assertTrue(r1.getStato() == StatoDispositivo.COMPLETATO, "dev1 deve restare COMPLETATO");
+            assertTrue(r1.getOwnerId().equals(utente.getIdAttore()), "ownerId dev1 non ripristinato");
+            assertTrue(r1.getDpp() != null && Math.abs(r1.getDpp().getIndiceUE() - 4.60f) < 0.001f, "DPP dev1 non ripristinato");
+            assertTrue(r1.getQuestionario() != null && r1.getQuestionario().getIdQuestionario().equals(dev1.getQuestionario().getIdQuestionario()),
+                    "Questionario dev1 non ripristinato");
+            assertTrue(r1.getSpedizione() != null && "DHL11223344".equals(r1.getSpedizione().getNumeroTracking()),
+                    "Spedizione dev1 non ripristinata");
+            assertTrue(r1.getIndiceRiparabilita() != null
+                    && Math.abs(r1.getIndiceRiparabilita().getValoreR() - idx1.getValoreR()) < 0.001f
+                    && r1.getIndiceRiparabilita().getClasseAssegnata() == idx1.getClasseAssegnata(),
+                    "Indice R dev1 non ripristinato");
+            assertTrue("Batteria sostituita e testata".equals(r1.getNoteEsito()), "noteEsito dev1 non ripristinate");
+            assertTrue(r1.getTimeline().size() == dev1.getTimeline().size(), "Timeline dev1 non ripristinata integralmente");
+            for (Componente c : Componente.ordineStandard()) {
+                byte[] img = r1.getImmagineComponente(c);
+                assertTrue(img != null && img.length > 0, "Immagine CV non ricaricata da IPFS per componente " + c);
+            }
+            assertTrue(Boolean.TRUE.equals(orch2.verificaIntegritaCertificato(dev1.getCodiceUnivoco()).get("integro")),
+                    "Verifica integrità CU-20 post-riavvio fallita");
+
+            DispositivoAndroid r2 = orch2.requireDispositivo(dev2.getCodiceUnivoco());
+            assertTrue(r2.getStato() == StatoDispositivo.IN_VERIFICA, "dev2 deve restare IN_VERIFICA");
+            assertTrue(r2.getCertificatoSanitizzazione() != null && r2.getCertificatoSanitizzazione().isGuastiHardware(),
+                    "Flag guastiHardware di dev2 perso dopo riavvio");
+
+            DispositivoAndroid r3 = orch2.requireDispositivo(dev3.getCodiceUnivoco());
+            assertTrue(r3.getStato() == StatoDispositivo.REGISTRATO, "dev3 deve restare REGISTRATO");
+
+            // Notifiche persistenti + isolamento RBAC intatto
+            assertTrue(orch2.listNotifiche().size() == notifCountBefore, "Conteggio notifiche diverso dopo riavvio");
+            assertTrue(orch2.listNotifichePerAttore(admin).size() == notifCountBefore, "Admin deve vedere tutte le notifiche ricaricate");
+            var userNotifs = orch2.listNotifichePerAttore(utente);
+            assertTrue(userNotifs.size() == 1 && dev1.getCodiceUnivoco().equals(userNotifs.get(0).codiceUnivocoDispositivo()),
+                    "Utente deve vedere solo la notifica del proprio dev1 dopo riavvio");
+
+            // Operazione dopo riavvio 1 deve persistere nel riavvio 2
+            Attore op2 = orch2.getAttore(op.getUsername());
+            orch2.instradaLoopBPerGuastoHardware(op2, dev2.getCodiceUnivoco(), "Guasto persistente PMIC");
+            WorkflowOrchestrator orch3 = new WorkflowOrchestrator(dir);
+            assertTrue(orch3.requireDispositivo(dev2.getCodiceUnivoco()).getStato() == StatoDispositivo.INSTRADATO_LOOP_B,
+                    "Stato INSTRADATO_LOOP_B aggiornato su orch2 non persistito in orch3");
+
+            return "3 dispositivi (COMPLETATO/IN_VERIFICA+guastoHW/REGISTRATO), 6 img CV e " + notifCountBefore + " notifiche ricaricati su 2 riavvii";
+        });
     }
 
     // ==================== TEST REQUISITI NON FUNZIONALI (RNF-01..RNF-07) ====================
