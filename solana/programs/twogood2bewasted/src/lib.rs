@@ -110,7 +110,7 @@ pub enum LifecycleState {
     EscalatedAdmin = 5,
 }
 
-/// Account PDA compatto da 82 byte (+ 8 byte Anchor discriminator) come da analisi Function Points FP-08.
+/// Account PDA compatto da 82 byte (+ 8 byte Anchor discriminator).
 /// Layout payload:
 /// - device_serial_hash: 32 byte
 /// - lifecycle_state:     1 byte

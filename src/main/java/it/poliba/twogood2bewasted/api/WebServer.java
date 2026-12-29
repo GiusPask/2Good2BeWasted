@@ -574,7 +574,7 @@ public class WebServer {
     }
 
     private Map<Componente, byte[]> buildImagesFromRequest(Map<String, Object> body) {
-        String mode = str(body, "mode");
+        String mode = str(body, "mode");        //UPLOAD o PRESET
         boolean fillMissing = boolVal(body, "fillMissingWithDemo", false);
         Object b64Obj = body.get("imagesBase64");
         boolean hasUploadedMap = b64Obj instanceof Map<?, ?> m && !m.isEmpty();
@@ -625,7 +625,7 @@ public class WebServer {
         return generaImmaginiDaPreset(body);
     }
 
-    private Map<Componente, byte[]> generaImmaginiDaPreset(Map<String, Object> body) {
+    private Map<Componente, byte[]> generaImmaginiDaPreset(Map<String, Object> body) {    //Preset per demo o test automatici
         String preset = str(body, "preset");
         if ("GRAVE_SCHEDA_MADRE".equalsIgnoreCase(preset)) {
             return DemoImageFactory.generaSetCompleto(DemoImageFactory.LivelloDanno.MEDIO,
