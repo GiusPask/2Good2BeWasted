@@ -32,10 +32,6 @@ public class Attore {
         ));
         RBAC_MATRIX.put(RuoloAttore.AMMINISTRATORE, Set.of(
                 "GESTISCI_RUOLI",
-                "RICEVI_DISPOSITIVO",
-                "GESTISCI_WIPING",
-                "ESEGUI_CV",
-                "CALCOLA_INDICE",
                 "ACCEDI_DB",
                 "VISUALIZZA_ESITO",
                 "VISUALIZZA_NOTIFICHE"
