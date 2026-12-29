@@ -225,12 +225,30 @@ public class ValidationTestSuite {
             g.put(Componente.SUB_BOARD, 0.00f);
             g.put(Componente.FLEX, 0.20f);         // 0.15 * 0.20 = 0.03
             g.put(Componente.PORTA_USB, 0.00f);
-            // danno = 0.30, salute = 0.70, R = 1.0 + (4.50 - 1.0) * 0.70 = 3.45 -> CLASSE_B, LOOP_A
+            // danno = 0.30, salute = 0.70, R_fisico = 3.80, R = 0.80 * 3.80 + 0.20 * 4.50 = 3.94 -> CLASSE_B, LOOP_A
             float r = idx.calcolaDaGravita(g, 4.50f);
-            assertTrue(Math.abs(r - 3.45f) < 0.001f, "Atteso 3.45, ottenuto " + r);
+            assertTrue(Math.abs(r - 3.94f) < 0.001f, "Atteso 3.94, ottenuto " + r);
             assertTrue(idx.getClasseAssegnata() == ClasseRiparabilita.CLASSE_B, "Attesa CLASSE_B");
             assertTrue(idx.getPercorso() == PercorsoSmaltimento.LOOP_A_RICONDIZIONAMENTO, "Atteso LOOP_A");
-            return "danno=0.30, salute=0.70, R=3.45 -> CLASSE_B -> LOOP_A";
+
+            // Verifica bilanciamento 80/20: indiceUE basso (2.20) in buone condizioni (danno = 0.10) -> Loop A
+            Map<Componente, Float> gSano = new EnumMap<>(Componente.class);
+            for (Componente c : Componente.ordineStandard()) gSano.put(c, 0.00f);
+            gSano.put(Componente.PORTA_USB, 1.00f); // 0.10 * 1.00 = 0.10
+            float rLowUe = idx.calcolaDaGravita(gSano, 2.20f);
+            assertTrue(Math.abs(rLowUe - 4.12f) < 0.001f, "Atteso 4.12, ottenuto " + rLowUe);
+            assertTrue(idx.getClasseAssegnata() == ClasseRiparabilita.CLASSE_B, "Attesa CLASSE_B per UE basso ma sano");
+            assertTrue(idx.getPercorso() == PercorsoSmaltimento.LOOP_A_RICONDIZIONAMENTO, "Atteso LOOP_A per UE basso ma sano");
+
+            // Verifica bilanciamento 80/20: indiceUE alto (4.60) distrutto al 100% (scheda madre sana) -> Classe E / Loop B
+            Map<Componente, Float> gDistr = new EnumMap<>(Componente.class);
+            for (Componente c : Componente.ordineStandard()) gDistr.put(c, c.isCritica() ? 0.00f : 1.00f);
+            float rHighUeBroken = idx.calcolaDaGravita(gDistr, 4.60f);
+            assertTrue(Math.abs(rHighUeBroken - 1.72f) < 0.001f, "Atteso 1.72, ottenuto " + rHighUeBroken);
+            assertTrue(idx.getClasseAssegnata() == ClasseRiparabilita.CLASSE_E, "Attesa CLASSE_E per telefono distrutto");
+            assertTrue(idx.getPercorso() == PercorsoSmaltimento.LOOP_B_RICICLO_MATERIE_PRIME, "Atteso LOOP_B per telefono distrutto");
+
+            return "Formula 80/20 OK: standard=3.94 (B/A), UE=2.20 sano=4.12 (B/A), UE=4.60 distrutto=1.72 (E/B)";
         });
 
         runTest("UT-05", "UNIT", "Confini di classe riparabilità (A/B/C/D/E) e Loop A/B", "RF-06, RF-09", () -> {

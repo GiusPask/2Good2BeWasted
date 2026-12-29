@@ -19,7 +19,8 @@ import java.util.UUID;
  *   - Altrimenti:
  *       danno_totale   = sum(W_comp * g_comp) con pesi: Schermo 0.30, Batteria 0.30, Sub Board 0.15, Flex 0.15, Porta USB 0.10
  *       salute_residua = max(0.0, 1.0 - danno_totale)
- *       R              = round(1.0 + (indiceUE - 1.0) * salute_residua, 2)
+ *       R_fisico       = 1.0 + 4.0 * salute_residua
+ *       R              = round(0.80 * R_fisico + 0.20 * indiceUE, 2)
  *
  * Classi:
  *   A: [4.20, 5.00] -> Loop A (Ricondizionamento)
@@ -29,6 +30,9 @@ import java.util.UUID;
  *   E: [1.00, 1.79] -> Loop B
  */
 public class IndiceRiparabilita {
+    public static final float PESO_STATO_FISICO = 0.80f;
+    public static final float PESO_INDICE_UE = 0.20f;
+
     private UUID idIndice;
     private Float valoreR;
     private List<Float> pesiW = new ArrayList<>();
@@ -132,7 +136,8 @@ public class IndiceRiparabilita {
             }
             this.dannoTotale = Math.round(danno * 10000.0f) / 10000.0f;
             this.saluteResidua = Math.round(Math.max(0.0f, 1.0f - dannoTotale) * 10000.0f) / 10000.0f;
-            float rawR = 1.0f + (indiceUE - 1.0f) * saluteResidua;
+            float rFisico = 1.0f + 4.0f * saluteResidua;
+            float rawR = PESO_STATO_FISICO * rFisico + PESO_INDICE_UE * indiceUE;
             this.valoreR = Math.round(rawR * 100.0f) / 100.0f;
         }
 
