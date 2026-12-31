@@ -16,13 +16,6 @@ public class Amministratore extends Attore {
         super(idAttore, username, email, RuoloAttore.AMMINISTRATORE, publicKeySolana, passwordHash);
     }
 
-    public void aggiornaRuoloOnChain(RuoloAttore nuovoRuolo) {
-        if (nuovoRuolo == null) {
-            throw new IllegalArgumentException("Il nuovo ruolo non può essere null");
-        }
-        setRuolo(nuovoRuolo);
-    }
-
     public String aggiornaRuoloOnChain(
             Attore target,
             RuoloAttore nuovoRuolo,
@@ -35,10 +28,6 @@ public class Amministratore extends Attore {
         String txSig = scRegistration.aggiornaRuolo(target.getPublicKeySolana(), nuovoRuolo, adminPrivateKey, adminPublicKey);
         target.setRuolo(nuovoRuolo);
         return txSig;
-    }
-
-    public RuoloAttore assegnaRuolo() {
-        return getRuolo();
     }
 
     public RuoloAttore assegnaRuolo(Attore target, RuoloAttore ruolo) {

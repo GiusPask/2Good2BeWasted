@@ -27,4 +27,16 @@ public record NotificaSistema(
         m.put("timestamp", timestamp);
         return m;
     }
+
+    public static NotificaSistema fromMap(Map<String, Object> m) {
+        UUID id = m.get("id") instanceof String s && !s.isBlank() ? UUID.fromString(s) : UUID.randomUUID();
+        String destinatario = m.get("destinatario") != null ? String.valueOf(m.get("destinatario")) : null;
+        String livello = m.get("livello") != null ? String.valueOf(m.get("livello")) : "INFO";
+        String titolo = m.get("titolo") != null ? String.valueOf(m.get("titolo")) : "";
+        String messaggio = m.get("messaggio") != null ? String.valueOf(m.get("messaggio")) : "";
+        UUID devId = m.get("codiceUnivocoDispositivo") instanceof String s && !s.isBlank()
+                ? UUID.fromString(s) : null;
+        long ts = m.get("timestamp") instanceof Number n ? n.longValue() : System.currentTimeMillis();
+        return new NotificaSistema(id, destinatario, livello, titolo, messaggio, devId, ts);
+    }
 }

@@ -29,16 +29,6 @@ public class SmartContractRegistration {
         return programId;
     }
 
-    public String registraIdentita(Attore attore) {
-        if (attore == null || attore.getPublicKeySolana() == null || attore.getPublicKeySolana().isBlank()) {
-            throw new IllegalArgumentException("Attore e chiave pubblica Solana sono obbligatori");
-        }
-        String pda = crypto.derivaPDA(programId, "actor", attore.getPublicKeySolana());
-        String txSig = "SIM_" + crypto.calcolaHashSHA256(programId + ":" + attore.getPublicKeySolana()).substring(0, 32);
-        ledger.putActorRecord(attore.getPublicKeySolana(), pda, attore.getRuolo(), attore.getPublicKeySolana(), txSig);
-        return txSig;
-    }
-
     public String registraIdentita(Attore attore, PrivateKey signerPrivateKey, PublicKey signerPublicKey) {
         if (attore == null || attore.getPublicKeySolana() == null || attore.getPublicKeySolana().isBlank()) {
             throw new IllegalArgumentException("Attore e chiave pubblica Solana sono obbligatori");

@@ -225,12 +225,30 @@ public class ValidationTestSuite {
             g.put(Componente.SUB_BOARD, 0.00f);
             g.put(Componente.FLEX, 0.20f);         // 0.15 * 0.20 = 0.03
             g.put(Componente.PORTA_USB, 0.00f);
-            // danno = 0.30, salute = 0.70, R = 1.0 + (4.50 - 1.0) * 0.70 = 3.45 -> CLASSE_B, LOOP_A
+            // danno = 0.30, salute = 0.70, R_fisico = 3.80, R = 0.80 * 3.80 + 0.20 * 4.50 = 3.94 -> CLASSE_B, LOOP_A
             float r = idx.calcolaDaGravita(g, 4.50f);
-            assertTrue(Math.abs(r - 3.45f) < 0.001f, "Atteso 3.45, ottenuto " + r);
+            assertTrue(Math.abs(r - 3.94f) < 0.001f, "Atteso 3.94, ottenuto " + r);
             assertTrue(idx.getClasseAssegnata() == ClasseRiparabilita.CLASSE_B, "Attesa CLASSE_B");
             assertTrue(idx.getPercorso() == PercorsoSmaltimento.LOOP_A_RICONDIZIONAMENTO, "Atteso LOOP_A");
-            return "danno=0.30, salute=0.70, R=3.45 -> CLASSE_B -> LOOP_A";
+
+            // Verifica bilanciamento 80/20: indiceUE basso (2.20) in buone condizioni (danno = 0.10) -> Loop A
+            Map<Componente, Float> gSano = new EnumMap<>(Componente.class);
+            for (Componente c : Componente.ordineStandard()) gSano.put(c, 0.00f);
+            gSano.put(Componente.PORTA_USB, 1.00f); // 0.10 * 1.00 = 0.10
+            float rLowUe = idx.calcolaDaGravita(gSano, 2.20f);
+            assertTrue(Math.abs(rLowUe - 4.12f) < 0.001f, "Atteso 4.12, ottenuto " + rLowUe);
+            assertTrue(idx.getClasseAssegnata() == ClasseRiparabilita.CLASSE_B, "Attesa CLASSE_B per UE basso ma sano");
+            assertTrue(idx.getPercorso() == PercorsoSmaltimento.LOOP_A_RICONDIZIONAMENTO, "Atteso LOOP_A per UE basso ma sano");
+
+            // Verifica bilanciamento 80/20: indiceUE alto (4.60) distrutto al 100% (scheda madre sana) -> Classe E / Loop B
+            Map<Componente, Float> gDistr = new EnumMap<>(Componente.class);
+            for (Componente c : Componente.ordineStandard()) gDistr.put(c, c.isCritica() ? 0.00f : 1.00f);
+            float rHighUeBroken = idx.calcolaDaGravita(gDistr, 4.60f);
+            assertTrue(Math.abs(rHighUeBroken - 1.72f) < 0.001f, "Atteso 1.72, ottenuto " + rHighUeBroken);
+            assertTrue(idx.getClasseAssegnata() == ClasseRiparabilita.CLASSE_E, "Attesa CLASSE_E per telefono distrutto");
+            assertTrue(idx.getPercorso() == PercorsoSmaltimento.LOOP_B_RICICLO_MATERIE_PRIME, "Atteso LOOP_B per telefono distrutto");
+
+            return "Formula 80/20 OK: standard=3.94 (B/A), UE=2.20 sano=4.12 (B/A), UE=4.60 distrutto=1.72 (E/B)";
         });
 
         runTest("UT-05", "UNIT", "Confini di classe riparabilità (A/B/C/D/E) e Loop A/B", "RF-06, RF-09", () -> {
@@ -330,7 +348,7 @@ public class ValidationTestSuite {
             return "PBKDF2 salato verificato con successo";
         });
 
-        runTest("UT-13", "UNIT", "Verifica completa 25 campi Samsung SM-F976B (EPREL 2600776) e formula UE", "RF-02, RF-03, RNF-07", () -> {
+        runTest("UT-13", "UNIT", "Verifica completa estrazione 25 campi Samsung SM-F976B (EPREL 2600776)", "RF-02, RF-03, RNF-07", () -> {
             DigitalProductPassport d = DigitalProductPassport.daQrPayload(UUID.randomUUID(), "https://eprel.ec.europa.eu/qr/2600776");
             assertTrue("Samsung".equals(d.getMarchio()), "Marchio");
             assertTrue("SM-F976B".equals(d.getIdentificativoModello()), "Modello");
@@ -342,18 +360,31 @@ public class ValidationTestSuite {
             assertTrue("IP48".equals(d.getGradoProtezioneIP()) && Math.abs(d.getProfonditaImmersioneAcquaMetri() - 1.50) < 0.001, "IP48 / 1.50m");
             assertTrue(d.getResistenzaGraffiMohs() == 1 && d.getCaricabatteriePotenzaRichiestaW() == 10 && "USB-C".equals(d.getCaricabatterieTipoPresa()), "Mohs / Caricatore");
             assertTrue(d.getAnniAggiornamentiOSGarantiti() == 5 && "C".equals(d.getClasseRiparabilitaUE()) && d.getDurataMinimaGaranziaMesi() == 24, "OS / Classe C / Garanzia");
-            Double calc = d.calcolaIndiceUedaSottoPunteggi();
-            assertTrue(calc != null && Math.abs(calc - 2.79) < 0.01 && Math.abs(d.getIndiceUE() - calc) <= 0.05, "Formula ponderata UE 2023/1669");
+            assertTrue(Math.abs(d.estraiIndice() - 2.78f) < 0.001f, "Indice UE estratto deve essere 2.78");
+            assertTrue(Math.abs(d.getPunteggioProfonditaSmontaggio() - 1.63) < 0.001
+                    && Math.abs(d.getPunteggioElementiFissaggio() - 3.00) < 0.001
+                    && Math.abs(d.getPunteggioTipoAttrezzi() - 2.86) < 0.001
+                    && Math.abs(d.getPunteggioPezziRicambio() - 4.00) < 0.001
+                    && Math.abs(d.getPunteggioAggiornamentiSoftware() - 1.00) < 0.001
+                    && Math.abs(d.getPunteggioInfoRiparazione() - 5.00) < 0.001, "6 sotto-punteggi estratti");
             assertTrue("eprel@samsung.com".equals(d.getAssistenzaEmail()) && "22/07/2026".equals(d.getDataImmissioneMercatoUE()), "Fornitore e data UE");
-            return String.format("Tutti i 25 campi SM-F976B verificati | Indice UE dichiarato=%.2f, calcolato=%.2f (Classe C)", d.getIndiceUE(), calc);
+            return String.format("Tutti i 25 campi SM-F976B estratti fedelmente | Indice UE=%.2f, Classe UE=%s (nessun ricalcolo)", d.estraiIndice(), d.getClasseRiparabilitaUE());
         });
 
-        runTest("UT-14", "UNIT", "Rifiuto dispositivi non Android o con sotto-punteggi UE incoerenti", "RF-02, RNF-07", () -> {
+        runTest("UT-14", "UNIT", "Rifiuto dispositivi non Android/Smartphone e sola estrazione (nessun calcolo) di indice/classe UE", "RF-02, RNF-07", () -> {
             String nonAndroid = "{\"marchio\":\"Apple\",\"identificativoModello\":\"iPhone 16\",\"tipoDispositivo\":\"Smartphone\",\"sistemaOperativo\":\"iOS\",\"indiceUE\":3.20}";
             assertThrows(IllegalArgumentException.class, () -> DigitalProductPassport.daQrPayload(UUID.randomUUID(), nonAndroid), "Doveva rifiutare iOS");
-            String incoerente = "{\"marchio\":\"Test\",\"identificativoModello\":\"X1\",\"tipoDispositivo\":\"Smartphone\",\"sistemaOperativo\":\"Android\",\"indiceUE\":4.80,\"punteggioProfonditaSmontaggio\":1.50,\"punteggioElementiFissaggio\":1.50,\"punteggioTipoAttrezzi\":1.50,\"punteggioPezziRicambio\":1.50,\"punteggioAggiornamentiSoftware\":1.50,\"punteggioInfoRiparazione\":1.50}";
-            assertThrows(IllegalArgumentException.class, () -> DigitalProductPassport.daQrPayload(UUID.randomUUID(), incoerente), "Doveva rifiutare sotto-punteggi incoerenti");
-            return "Dispositivi non Android e indici UE contraffatti/incoerenti respinti";
+            String tablet = "{\"marchio\":\"Samsung\",\"identificativoModello\":\"Tab S9\",\"tipoDispositivo\":\"Tablet\",\"sistemaOperativo\":\"Android\",\"indiceUE\":3.20}";
+            assertThrows(IllegalArgumentException.class, () -> DigitalProductPassport.daQrPayload(UUID.randomUUID(), tablet), "Doveva rifiutare Tablet");
+            String senzaClasse = "{\"marchio\":\"Test\",\"identificativoModello\":\"X1\",\"tipoDispositivo\":\"Smartphone\",\"sistemaOperativo\":\"Android\",\"indiceUE\":3.80}";
+            DigitalProductPassport dNoClass = DigitalProductPassport.daQrPayload(UUID.randomUUID(), senzaClasse);
+            assertTrue(dNoClass.getClasseRiparabilitaUE() == null && Math.abs(dNoClass.estraiIndice() - 3.80f) < 0.001f,
+                    "La classe UE assente non deve essere calcolata automaticamente");
+            String estrattoRaw = "{\"marchio\":\"Test\",\"identificativoModello\":\"X2\",\"tipoDispositivo\":\"Smartphone\",\"sistemaOperativo\":\"Android\",\"indiceUE\":2.78,\"classeRiparabilitaUE\":\"B\",\"punteggioProfonditaSmontaggio\":1.50,\"punteggioElementiFissaggio\":1.50,\"punteggioTipoAttrezzi\":1.50,\"punteggioPezziRicambio\":1.50,\"punteggioAggiornamentiSoftware\":1.50,\"punteggioInfoRiparazione\":1.50}";
+            DigitalProductPassport dRaw = DigitalProductPassport.daQrPayload(UUID.randomUUID(), estrattoRaw);
+            assertTrue(Math.abs(dRaw.estraiIndice() - 2.78f) < 0.001f && "B".equals(dRaw.getClasseRiparabilitaUE()),
+                    "Indice UE e classe UE devono essere estratti tali e quali senza ricalcolo");
+            return "Non Android/Smartphone rifiutati; indice UE e classe UE estratti senza alcun calcolo";
         });
 
         runTest("UT-15", "UNIT", "Persistenza e ricarica JSONB dei 25 campi EPREL su RepositoryPostgreSQL", "RF-03, RF-04", () -> {
@@ -484,11 +515,15 @@ public class ValidationTestSuite {
             return "Tutti i 5 scenari alternativi verificati con successo";
         });
 
-        runTest("E2E-05", "E2E", "Persistenza e ricarica su disco (PostgreSQL, IPFS, Solana)", "RF-03, RF-08, RF-12", () -> {
+        runTest("E2E-05", "E2E", "Persistenza e ricarica su disco (Account, PostgreSQL, IPFS, Solana)", "RF-01, RF-03, RF-08, RF-12", () -> {
             Path dir = tmpBase.resolve("e2e05");
             WorkflowOrchestrator orch1 = new WorkflowOrchestrator(dir);
             Attore u = orch1.registraAttore("persUser", "pers@test.it", "pass123", RuoloAttore.UTENTE);
             Attore o = orch1.registraAttore("persOp", "persOp@test.it", "pass123", RuoloAttore.OPERATORE);
+            Attore a = orch1.registraAttore("persAdmin", "persAdmin@test.it", "pass123", RuoloAttore.AMMINISTRATORE);
+            orch1.registraAttore("persPromosso", "persProm@test.it", "pass123", RuoloAttore.UTENTE);
+            orch1.aggiornaRuoloUtente(a, "persPromosso", RuoloAttore.OPERATORE);
+
             String qr = "{\"titolo\":\"Sony Xperia 1 V\",\"marca\":\"Sony\",\"modello\":\"XQ-DQ54\",\"annoProduzione\":2024,\"indiceUE\":3.80}";
             String q = "{\"accensione\":\"SI\",\"schermo\":\"INTEGRO\",\"batteria\":\"BUONO\",\"schedaMadre\":\"INTEGRO\",\"sensori\":\"OK\"}";
             DispositivoAndroid dev = orch1.conferisciDispositivo(u, qr, q);
@@ -506,7 +541,25 @@ public class ValidationTestSuite {
             byte[] certBytes = ipfs2.recuperaFile(c.getCidIPFSCertificato());
             PdaRecord pda = sc2.leggiCertificatoPDA(dev.getCodiceUnivoco().toString());
             assertTrue(crypto.verificaIntegritaByteByByte(crypto.calcolaHashSHA256(certBytes), pda.getCertHashSha256()), "Integrità post-riavvio fallita");
-            return "PostgreSQL JSONB, IPFS e Solana Ledger ricaricati con integrità 100%";
+
+            // Riavvio completo orchestratore: verifica persistenza account, login, ruolo aggiornato e keypair Ed25519
+            WorkflowOrchestrator orch2 = new WorkflowOrchestrator(dir);
+            assertTrue(orch2.listAttori().size() == 4, "Attesi 4 account persistiti dopo riavvio, trovati " + orch2.listAttori().size());
+            Attore u2 = orch2.autentica("persUser", "pass123");
+            Attore prom2 = orch2.autentica("persPromosso", "pass123");
+            assertTrue(prom2.getRuolo() == RuoloAttore.OPERATORE, "Ruolo promosso non persistito dopo riavvio");
+
+            // Verifica che il keypair Ed25519 ricaricato possa firmare una nuova transazione Solana
+            DispositivoAndroid dev2 = orch2.conferisciDispositivo(u2, qr, q);
+            orch2.confermaRicezione(prom2, dev2.getCodiceUnivoco());
+            CertificatoSanitizzazione c2 = orch2.eseguiDataWipingECertifica(prom2, dev2.getCodiceUnivoco(), 11, false, false, 0);
+            assertTrue(c2.getTxSignature() != null && !c2.getTxSignature().isBlank(), "Firma post-riavvio fallita");
+
+            // seedDemoData dopo riavvio non deve sovrascrivere o rimuovere gli account esistenti
+            orch2.seedDemoData();
+            assertTrue(orch2.getAttore("persUser") != null && orch2.getAttore("persPromosso") != null,
+                    "seedDemoData ha rimosso o sovrascritto account salvati");
+            return "Account (4), ruoli, keypair Ed25519, PostgreSQL JSONB, IPFS e Solana ricaricati al 100%";
         });
 
         runTest("E2E-06", "E2E", "Isolamento visibilità e azioni RBAC per tutti i 5 ruoli", "RF-01, RF-04, RF-13, CU-03", () -> {
@@ -534,7 +587,38 @@ public class ValidationTestSuite {
             DispositivoAndroid devA = loopA.stream().filter(d -> d.getStato() == StatoDispositivo.INSTRADATO_LOOP_A).findFirst().orElseThrow();
             assertThrows(SecurityException.class, () -> orch.requireDispositivoVisibile(ricicl, devA.getCodiceUnivoco()), "Riciclatore non può vedere dispositivo Loop A");
             assertThrows(SecurityException.class, () -> orch.requireDispositivoVisibile(utente2, devA.getCodiceUnivoco()), "Altro utente non può vedere dispositivo altrui");
-            return String.format("Isolamento OK: Admin=5, Utente2=0, LoopA=%d, LoopB=%d", loopA.size(), loopB.size());
+
+            // Isolamento notifiche: ogni UTENTE riceve SOLO notifiche dei propri dispositivi
+            var notifsU1Before = orch.listNotifichePerAttore(utente);
+            assertTrue(!notifsU1Before.isEmpty(), "utente deve vedere le notifiche dei propri dispositivi completati");
+            assertTrue(notifsU1Before.stream().allMatch(n -> n.codiceUnivocoDispositivo() != null
+                    && utente.getUsername().equalsIgnoreCase(n.destinatario())
+                    && utente.getIdAttore().equals(orch.requireDispositivo(n.codiceUnivocoDispositivo()).getOwnerId())),
+                    "utente ha ricevuto notifiche non relative ai propri dispositivi");
+            assertTrue(orch.listNotifichePerAttore(utente2).isEmpty(), "altro.utente non deve vedere notifiche altrui");
+
+            // Aggiungo una notifica globale/admin senza dispositivo e un dispositivo di altro.utente completato
+            orch.aggiungiNotifica("ALL", "INFO", "Avviso globale", "Solo staff", null);
+            orch.aggiungiNotifica("AMMINISTRATORE", "WARNING", "Alert interno", "Solo admin", devA.getCodiceUnivoco());
+            String qrU2 = "https://eprel.ec.europa.eu/qr/2601105";
+            String qU2 = "{\"accensione\":\"SI\",\"schermo\":\"INTEGRO\",\"batteria\":\"BUONO\",\"schedaMadre\":\"INTEGRO\",\"sensori\":\"OK\"}";
+            DispositivoAndroid devU2 = orch.conferisciDispositivo(utente2, qrU2, qU2);
+            orch.confermaRicezione(op, devU2.getCodiceUnivoco());
+            orch.eseguiDataWipingECertifica(op, devU2.getCodiceUnivoco(), 12, false, false, 0);
+            orch.eseguiAnalisiCVeInstrada(op, devU2.getCodiceUnivoco(),
+                    DemoImageFactory.generaSetCompleto(DemoImageFactory.LivelloDanno.INTEGRO, Map.of(), 9), Map.of());
+            orch.completaCicloLoop(ricond, devU2.getCodiceUnivoco(), true, "Completato per altro.utente");
+
+            var notifsU2 = orch.listNotifichePerAttore(utente2);
+            assertTrue(notifsU2.size() == 1 && devU2.getCodiceUnivoco().equals(notifsU2.get(0).codiceUnivocoDispositivo()),
+                    "altro.utente deve vedere solo la notifica del proprio dispositivo, trovate: " + notifsU2.size());
+            var notifsU1After = orch.listNotifichePerAttore(utente);
+            assertTrue(notifsU1After.stream().noneMatch(n -> devU2.getCodiceUnivoco().equals(n.codiceUnivocoDispositivo()))
+                    && notifsU1After.stream().noneMatch(n -> "ALL".equalsIgnoreCase(n.destinatario()) || "AMMINISTRATORE".equalsIgnoreCase(n.destinatario())),
+                    "utente ha ricevuto notifiche di altri utenti o alert di sistema");
+
+            return String.format("Isolamento OK: Admin=5, Utente2=0 altrui, LoopA=%d, LoopB=%d, notifiche U1=%d / U2=%d",
+                    loopA.size(), loopB.size(), notifsU1After.size(), notifsU2.size());
         });
 
         runTest("E2E-07", "E2E", "Aggiornamento ruolo dinamico su qualsiasi account (incluso admin)", "RF-01, RF-16, CU-03", () -> {
@@ -710,6 +794,311 @@ public class ValidationTestSuite {
                 server.stop();
             }
         });
+
+        runTest("E2E-09", "E2E", "Visualizzazione globale database IPFS/PG/Solana e RBAC GET /api/explorer/ipfs/{cid}", "RF-04, RF-13, CU-15", () -> {
+            WorkflowOrchestrator orch = new WorkflowOrchestrator(tmpBase.resolve("e2e09"));
+            orch.seedDemoData();
+            WebServer server = new WebServer(orch, Path.of("web"), 18091);
+            server.start();
+            try {
+                HttpClient client = HttpClient.newHttpClient();
+                String baseUrl = "http://127.0.0.1:18091";
+
+                java.util.function.Function<String, String> login = (user) -> {
+                    try {
+                        HttpResponse<String> r = client.send(
+                                HttpRequest.newBuilder(URI.create(baseUrl + "/api/auth/login"))
+                                        .header("Content-Type", "application/json")
+                                        .POST(HttpRequest.BodyPublishers.ofString("{\"username\":\"" + user + "\",\"password\":\"password123\"}"))
+                                        .build(),
+                                HttpResponse.BodyHandlers.ofString());
+                        assertTrue(r.statusCode() == 200, "Login fallito per " + user);
+                        return String.valueOf(JsonUtil.parseObject(r.body()).get("token"));
+                    } catch (Exception e) {
+                        throw new RuntimeException(e);
+                    }
+                };
+
+                String tokOp = login.apply("operatore");
+                String tokAdmin = login.apply("admin");
+                String tokUtente = login.apply("utente");
+                String tokLoopA = login.apply("ricondizionatore");
+                String tokLoopB = login.apply("riciclatore");
+
+                // 1) Lista IPFS completa e arricchita per OPERATORE e ADMIN
+                HttpResponse<String> listRes = client.send(
+                        HttpRequest.newBuilder(URI.create(baseUrl + "/api/explorer/ipfs"))
+                                .header("Authorization", "Bearer " + tokOp).GET().build(),
+                        HttpResponse.BodyHandlers.ofString());
+                assertTrue(listRes.statusCode() == 200, "OPERATORE GET /api/explorer/ipfs -> " + listRes.statusCode());
+                @SuppressWarnings("unchecked")
+                List<Object> items = (List<Object>) JsonUtil.parse(listRes.body());
+                assertTrue(items.size() == 32, "Attesi 32 oggetti IPFS unici dai 4 dispositivi demo (4 cert + 24 img CV + 4 bundle), trovati " + items.size());
+
+                String imgCid = null;
+                String certCid = null;
+                int countCert = 0;
+                int countImg = 0;
+                int countBundle = 0;
+                java.util.Set<String> validComps = new java.util.HashSet<>(
+                        Componente.ordineStandard().stream().map(Enum::name).toList());
+                for (Object it : items) {
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> m = (Map<String, Object>) it;
+                    String cat = String.valueOf(m.get("categoria"));
+                    assertTrue(m.get("categoriaLabel") != null, "Campo categoriaLabel mancante in metadata IPFS");
+                    assertTrue(m.get("dispositivoModello") != null && m.get("codiceUnivoco") != null,
+                            "Ogni oggetto IPFS deve indicare telefono riferito e codiceUnivoco: " + m);
+                    switch (cat) {
+                        case "CERTIFICATO" -> {
+                            countCert++;
+                            if (certCid == null) certCid = String.valueOf(m.get("cid"));
+                        }
+                        case "IMMAGINE_CV" -> {
+                            countImg++;
+                            assertTrue(validComps.contains(String.valueOf(m.get("componente"))),
+                                    "IMMAGINE_CV priva di componente valida: " + m.get("componente"));
+                            if (imgCid == null) imgCid = String.valueOf(m.get("cid"));
+                        }
+                        case "BUNDLE_CV" -> countBundle++;
+                        default -> throw new AssertionError("Categoria IPFS inattesa: " + cat);
+                    }
+                }
+                assertTrue(countCert == 4 && countImg == 24 && countBundle == 4,
+                        String.format("Conteggi categorie errati: cert=%d, img=%d, bundle=%d", countCert, countImg, countBundle));
+                assertTrue(imgCid != null && certCid != null, "Mancano immagine CV o certificato");
+
+                // 2) Download immagine e certificato per OPERATORE e ADMIN
+                HttpResponse<byte[]> imgRes = client.send(
+                        HttpRequest.newBuilder(URI.create(baseUrl + "/api/explorer/ipfs/" + imgCid))
+                                .header("Authorization", "Bearer " + tokAdmin).GET().build(),
+                        HttpResponse.BodyHandlers.ofByteArray());
+                assertTrue(imgRes.statusCode() == 200 && imgRes.body().length > 0, "ADMIN GET immagine IPFS fallito");
+                assertTrue(imgRes.headers().firstValue("Content-Type").orElse("").startsWith("image/"),
+                        "Content-Type immagine errato: " + imgRes.headers().firstValue("Content-Type").orElse(""));
+
+                HttpResponse<String> certRes = client.send(
+                        HttpRequest.newBuilder(URI.create(baseUrl + "/api/explorer/ipfs/" + certCid))
+                                .header("Authorization", "Bearer " + tokOp).GET().build(),
+                        HttpResponse.BodyHandlers.ofString());
+                assertTrue(certRes.statusCode() == 200, "OPERATORE GET certificato IPFS fallito");
+                assertTrue(certRes.headers().firstValue("Content-Type").orElse("").startsWith("application/json"),
+                        "Content-Type certificato errato");
+                assertTrue(certRes.body().contains("NIST SP 800-88") && !certRes.body().contains("@2good2bewasted.it"),
+                        "Certificato IPFS non valido o contiene PII");
+
+                // 3) PostgreSQL e Solana OK per OPERATORE e ADMIN
+                for (String tok : List.of(tokOp, tokAdmin)) {
+                    HttpResponse<String> pgR = client.send(
+                            HttpRequest.newBuilder(URI.create(baseUrl + "/api/explorer/postgres"))
+                                    .header("Authorization", "Bearer " + tok).GET().build(),
+                            HttpResponse.BodyHandlers.ofString());
+                    HttpResponse<String> solR = client.send(
+                            HttpRequest.newBuilder(URI.create(baseUrl + "/api/explorer/solana"))
+                                    .header("Authorization", "Bearer " + tok).GET().build(),
+                            HttpResponse.BodyHandlers.ofString());
+                    assertTrue(pgR.statusCode() == 200 && solR.statusCode() == 200, "Explorer PG/Solana negato a ruolo autorizzato");
+                }
+
+                // 4) RBAC: UTENTE, LOOP_A, LOOP_B bloccati con HTTP 403
+                for (String deniedTok : List.of(tokUtente, tokLoopA, tokLoopB)) {
+                    HttpResponse<String> d1 = client.send(
+                            HttpRequest.newBuilder(URI.create(baseUrl + "/api/explorer/ipfs/" + imgCid))
+                                    .header("Authorization", "Bearer " + deniedTok).GET().build(),
+                            HttpResponse.BodyHandlers.ofString());
+                    HttpResponse<String> d2 = client.send(
+                            HttpRequest.newBuilder(URI.create(baseUrl + "/api/explorer/postgres"))
+                                    .header("Authorization", "Bearer " + deniedTok).GET().build(),
+                            HttpResponse.BodyHandlers.ofString());
+                    assertTrue(d1.statusCode() == 403 && d2.statusCode() == 403,
+                            "Ruolo non autorizzato doveva ricevere 403 su explorer, ottenuto " + d1.statusCode() + "/" + d2.statusCode());
+                }
+
+                return String.format("IPFS=%d oggetti (img+cert HTTP 200), PG/Solana OK per op/admin, 403 su utente/loopA/loopB", items.size());
+            } finally {
+                server.stop();
+            }
+        });
+
+        runTest("E2E-10", "E2E", "Controllo rigido CV solo SANITIZZATO e instradamento diretto Loop B per guasto HW (NIST Destroy)", "CU-09 2a, CU-14, CU-18, CU-20, RNF-05", () -> {
+            WorkflowOrchestrator orch = new WorkflowOrchestrator(tmpBase.resolve("e2e10"));
+            Attore utente = orch.registraAttore("hw.utente", "hw.utente@test.it", "HwUtente99!", RuoloAttore.UTENTE);
+            Attore op = orch.registraAttore("hw.operatore", "hw.op@test.it", "HwOp99!", RuoloAttore.OPERATORE);
+            Attore ricicl = orch.registraAttore("hw.riciclatore", "hw.ric@test.it", "HwRic99!", RuoloAttore.RICICLATORE_LOOP_B);
+
+            String qr = "{\"titolo\":\"Galaxy S24\",\"marca\":\"Samsung\",\"modello\":\"SM-S921B\",\"annoProduzione\":2024,\"indiceUE\":4.00}";
+            String q = "{\"accensione\":\"NO\",\"schermo\":\"INTEGRO\",\"batteria\":\"BUONO\",\"schedaMadre\":\"DANNEGGIATA\",\"sensori\":\"OK\"}";
+            DispositivoAndroid dev = orch.conferisciDispositivo(utente, qr, q);
+
+            // 0) Con stato REGISTRATO (!= IN_VERIFICA), il Data Wiping deve essere rifiutato
+            assertThrows(IllegalStateException.class,
+                    () -> orch.eseguiDataWipingECertifica(op, dev.getCodiceUnivoco(), 10, false, false, 0),
+                    "Data Wiping deve essere rifiutato se stato != IN_VERIFICA");
+
+            orch.confermaRicezione(op, dev.getCodiceUnivoco());
+
+            Map<Componente, byte[]> imgs = DemoImageFactory.generaSetCompleto(DemoImageFactory.LivelloDanno.INTEGRO, Map.of());
+
+            // 1) Con stato IN_VERIFICA, la CV non può più bypassare il Data Wiping
+            assertThrows(IllegalStateException.class,
+                    () -> orch.eseguiAnalisiCVeInstrada(op, dev.getCodiceUnivoco(), imgs, Map.of()),
+                    "Analisi CV deve essere rifiutata finché lo stato è IN_VERIFICA");
+
+            // 2) Senza guasto HW rilevato, instradamento diretto a Loop B deve essere rifiutato
+            assertThrows(IllegalStateException.class,
+                    () -> orch.instradaLoopBPerGuastoHardware(op, dev.getCodiceUnivoco(), "Tentativo prematuro"),
+                    "Instradamento diretto a Loop B deve essere rifiutato senza guasto HW");
+
+            // 3) Data Wiping segnala guasto HW e mantiene stato IN_VERIFICA
+            assertThrows(IllegalStateException.class,
+                    () -> orch.eseguiDataWipingECertifica(op, dev.getCodiceUnivoco(), 10, true, false, 0),
+                    "Guasto HW deve bloccare il Data Wiping");
+            assertTrue(dev.getStato() == StatoDispositivo.IN_VERIFICA, "Stato deve rimanere IN_VERIFICA dopo guasto HW");
+            assertTrue(dev.getCertificatoSanitizzazione() != null && dev.getCertificatoSanitizzazione().isGuastiHardware(),
+                    "Flag guastiHardware deve essere true");
+
+            // 4) Anche dopo il guasto HW, la CV continua a essere rifiutata
+            assertThrows(IllegalStateException.class,
+                    () -> orch.eseguiAnalisiCVeInstrada(op, dev.getCodiceUnivoco(), imgs, Map.of()),
+                    "Analisi CV deve restare bloccata dopo guasto HW");
+
+            // 5) Instradamento diretto a Loop B per guasto HW
+            IndiceRiparabilita idx = orch.instradaLoopBPerGuastoHardware(op, dev.getCodiceUnivoco(), "Cortocircuito PMIC");
+            assertTrue(Math.abs(idx.getValoreR() - 1.00f) < 0.001f, "Indice R atteso 1.00, ottenuto " + idx.getValoreR());
+            assertTrue(idx.getClasseAssegnata() == ClasseRiparabilita.CLASSE_E, "Classe attesa CLASSE_E");
+            assertTrue(idx.getPercorso() == PercorsoSmaltimento.LOOP_B_RICICLO_MATERIE_PRIME, "Percorso atteso LOOP_B");
+            assertTrue(idx.isRegolaCriticaSchedaMadreAttivata(), "Regola critica deve essere attiva");
+            assertTrue(dev.getStato() == StatoDispositivo.INSTRADATO_LOOP_B, "Stato dispositivo atteso INSTRADATO_LOOP_B");
+
+            PdaRecord pdaAfterRoute = orch.getScWasteManagement().leggiStatoPDA(dev.getCodiceUnivoco().toString());
+            assertTrue(pdaAfterRoute != null && pdaAfterRoute.getLifecycleState() == StatoDispositivo.INSTRADATO_LOOP_B,
+                    "PDA Solana deve essere aggiornato a INSTRADATO_LOOP_B");
+            String reportCid = pdaAfterRoute.getIpfsImgCid();
+            assertTrue(reportCid != null && !reportCid.isBlank(), "CID report guasto HW su IPFS mancante");
+
+            assertTrue(orch.listNotifiche().stream().anyMatch(n -> "AMMINISTRATORE".equals(n.destinatario())
+                    && n.titolo().contains("Loop B (Guasto HW)")), "Notifica AMMINISTRATORE mancante");
+            assertTrue(orch.listNotifiche().stream().anyMatch(n -> "RICICLATORE_LOOP_B".equals(n.destinatario())
+                    && n.titolo().contains("Guasto HW")), "Notifica RICICLATORE_LOOP_B mancante");
+
+            // 6) Riciclatore completa Loop B -> emissione certificato NIST SP 800-88 Destroy
+            orch.completaCicloLoop(ricicl, dev.getCodiceUnivoco(), true, "Smantellamento e distruzione fisica NAND");
+            assertTrue(dev.getStato() == StatoDispositivo.COMPLETATO, "Stato dispositivo atteso COMPLETATO");
+            PdaRecord pdaAfterComplete = orch.getScWasteManagement().leggiStatoPDA(dev.getCodiceUnivoco().toString());
+            assertTrue(pdaAfterComplete != null && pdaAfterComplete.getLifecycleState() == StatoDispositivo.COMPLETATO,
+                    "PDA Solana atteso COMPLETATO");
+
+            CertificatoSanitizzazione cert = dev.getCertificatoSanitizzazione();
+            assertTrue(cert != null && cert.isDistruzioneFisica() && cert.isWipingSuperato(),
+                    "Certificato distruzione fisica NIST Destroy non finalizzato");
+            assertTrue(cert.getCidIPFSCertificato() != null && cert.getPdaSolana() != null,
+                    "CID IPFS e PDA Solana del certificato Destroy mancanti");
+
+            // 7) Verifica integrità byte-by-byte (CU-20)
+            Map<String, Object> ver = orch.verificaIntegritaCertificato(dev.getCodiceUnivoco());
+            assertTrue(Boolean.TRUE.equals(ver.get("integro")), "Verifica integrità certificato Destroy fallita");
+
+            // 8) Audit GDPR Art. 17 / RNF-05: zero PII su IPFS e Solana
+            List<String> forbidden = List.of("hw.utente", "hw.utente@test.it", "HwUtente99!",
+                    "hw.operatore", "hw.op@test.it", "HwOp99!",
+                    "hw.riciclatore", "hw.ric@test.it", "HwRic99!");
+            String reportJson = new String(orch.getIpfsRepo().recuperaFile(reportCid), StandardCharsets.UTF_8);
+            String certJson = new String(orch.getIpfsRepo().recuperaFile(cert.getCidIPFSCertificato()), StandardCharsets.UTF_8);
+            String solanaJson = Files.readString(orch.getSolanaLedger().getLedgerFile(), StandardCharsets.UTF_8);
+            for (String pii : forbidden) {
+                assertTrue(!reportJson.contains(pii), "PII nel report guasto HW IPFS: " + pii);
+                assertTrue(!certJson.contains(pii), "PII nel certificato Destroy IPFS: " + pii);
+                assertTrue(!solanaJson.contains(pii), "PII nel ledger Solana: " + pii);
+            }
+            return "CV bloccata su IN_VERIFICA; guasto HW -> Loop B (R=1.00, CLASSE_E) -> NIST Destroy 100% integro e GDPR OK";
+        });
+
+        runTest("E2E-11", "E2E", "Persistenza e ricarica su disco di dispositivi (tutti gli stati), immagini CV e notifiche", "RF-03, RF-08, RF-12, CU-09 2a", () -> {
+            Path dir = tmpBase.resolve("e2e11");
+            WorkflowOrchestrator orch1 = new WorkflowOrchestrator(dir);
+            Attore utente = orch1.registraAttore("pd_u", "pdu@test.it", "pass123", RuoloAttore.UTENTE);
+            Attore op = orch1.registraAttore("pd_o", "pdo@test.it", "pass123", RuoloAttore.OPERATORE);
+            Attore ricond = orch1.registraAttore("pd_rc", "pdrc@test.it", "pass123", RuoloAttore.RICONDIZIONATORE_LOOP_A);
+            Attore admin = orch1.registraAttore("pd_a", "pda@test.it", "pass123", RuoloAttore.AMMINISTRATORE);
+
+            String qr = "{\"titolo\":\"Fairphone 5\",\"marca\":\"Fairphone\",\"modello\":\"FP5\",\"annoProduzione\":2024,\"indiceUE\":4.60}";
+            String q = "{\"accensione\":\"SI\",\"schermo\":\"INTEGRO\",\"batteria\":\"BUONO\",\"schedaMadre\":\"INTEGRO\",\"sensori\":\"OK\"}";
+
+            // dev1: ciclo completo Loop A -> COMPLETATO (con 6 immagini CV, certificato e notifica utente)
+            DispositivoAndroid dev1 = orch1.conferisciDispositivo(utente, qr, q);
+            orch1.registraSpedizione(utente, dev1.getCodiceUnivoco(), "DHL", "DHL11223344");
+            orch1.confermaRicezione(op, dev1.getCodiceUnivoco());
+            orch1.eseguiDataWipingECertifica(op, dev1.getCodiceUnivoco(), 15, false, false, 0);
+            IndiceRiparabilita idx1 = orch1.eseguiAnalisiCVeInstrada(op, dev1.getCodiceUnivoco(),
+                    DemoImageFactory.generaSetCompleto(DemoImageFactory.LivelloDanno.INTEGRO,
+                            Map.of(Componente.BATTERIA, DemoImageFactory.LivelloDanno.LIEVE)),
+                    Map.of());
+            orch1.completaCicloLoop(ricond, dev1.getCodiceUnivoco(), true, "Batteria sostituita e testata");
+
+            // dev2: IN_VERIFICA con guasto HW (notifica admin)
+            DispositivoAndroid dev2 = orch1.conferisciDispositivo(utente, qr, q);
+            orch1.confermaRicezione(op, dev2.getCodiceUnivoco());
+            assertThrows(IllegalStateException.class,
+                    () -> orch1.eseguiDataWipingECertifica(op, dev2.getCodiceUnivoco(), 10, true, false, 0),
+                    "Guasto HW deve bloccare il wiping");
+
+            // dev3: appena registrato (REGISTRATO)
+            DispositivoAndroid dev3 = orch1.conferisciDispositivo(utente, qr, q);
+
+            int notifCountBefore = orch1.listNotifiche().size();
+            assertTrue(notifCountBefore >= 2, "Attese almeno 2 notifiche prima del riavvio");
+
+            // Riavvio 1: ricarica da disco e verifica che seedDemoData non aggiunga dispositivi demo
+            WorkflowOrchestrator orch2 = new WorkflowOrchestrator(dir);
+            orch2.seedDemoData();
+
+            assertTrue(orch2.listDispositivi().size() == 3, "Attesi 3 dispositivi dopo riavvio, trovati " + orch2.listDispositivi().size());
+
+            DispositivoAndroid r1 = orch2.requireDispositivo(dev1.getCodiceUnivoco());
+            assertTrue(r1.getStato() == StatoDispositivo.COMPLETATO, "dev1 deve restare COMPLETATO");
+            assertTrue(r1.getOwnerId().equals(utente.getIdAttore()), "ownerId dev1 non ripristinato");
+            assertTrue(r1.getDpp() != null && Math.abs(r1.getDpp().getIndiceUE() - 4.60f) < 0.001f, "DPP dev1 non ripristinato");
+            assertTrue(r1.getQuestionario() != null && r1.getQuestionario().getIdQuestionario().equals(dev1.getQuestionario().getIdQuestionario()),
+                    "Questionario dev1 non ripristinato");
+            assertTrue(r1.getSpedizione() != null && "DHL11223344".equals(r1.getSpedizione().getNumeroTracking()),
+                    "Spedizione dev1 non ripristinata");
+            assertTrue(r1.getIndiceRiparabilita() != null
+                    && Math.abs(r1.getIndiceRiparabilita().getValoreR() - idx1.getValoreR()) < 0.001f
+                    && r1.getIndiceRiparabilita().getClasseAssegnata() == idx1.getClasseAssegnata(),
+                    "Indice R dev1 non ripristinato");
+            assertTrue("Batteria sostituita e testata".equals(r1.getNoteEsito()), "noteEsito dev1 non ripristinate");
+            assertTrue(r1.getTimeline().size() == dev1.getTimeline().size(), "Timeline dev1 non ripristinata integralmente");
+            for (Componente c : Componente.ordineStandard()) {
+                byte[] img = r1.getImmagineComponente(c);
+                assertTrue(img != null && img.length > 0, "Immagine CV non ricaricata da IPFS per componente " + c);
+            }
+            assertTrue(Boolean.TRUE.equals(orch2.verificaIntegritaCertificato(dev1.getCodiceUnivoco()).get("integro")),
+                    "Verifica integrità CU-20 post-riavvio fallita");
+
+            DispositivoAndroid r2 = orch2.requireDispositivo(dev2.getCodiceUnivoco());
+            assertTrue(r2.getStato() == StatoDispositivo.IN_VERIFICA, "dev2 deve restare IN_VERIFICA");
+            assertTrue(r2.getCertificatoSanitizzazione() != null && r2.getCertificatoSanitizzazione().isGuastiHardware(),
+                    "Flag guastiHardware di dev2 perso dopo riavvio");
+
+            DispositivoAndroid r3 = orch2.requireDispositivo(dev3.getCodiceUnivoco());
+            assertTrue(r3.getStato() == StatoDispositivo.REGISTRATO, "dev3 deve restare REGISTRATO");
+
+            // Notifiche persistenti + isolamento RBAC intatto
+            assertTrue(orch2.listNotifiche().size() == notifCountBefore, "Conteggio notifiche diverso dopo riavvio");
+            assertTrue(orch2.listNotifichePerAttore(admin).size() == notifCountBefore, "Admin deve vedere tutte le notifiche ricaricate");
+            var userNotifs = orch2.listNotifichePerAttore(utente);
+            assertTrue(userNotifs.size() == 1 && dev1.getCodiceUnivoco().equals(userNotifs.get(0).codiceUnivocoDispositivo()),
+                    "Utente deve vedere solo la notifica del proprio dev1 dopo riavvio");
+
+            // Operazione dopo riavvio 1 deve persistere nel riavvio 2
+            Attore op2 = orch2.getAttore(op.getUsername());
+            orch2.instradaLoopBPerGuastoHardware(op2, dev2.getCodiceUnivoco(), "Guasto persistente PMIC");
+            WorkflowOrchestrator orch3 = new WorkflowOrchestrator(dir);
+            assertTrue(orch3.requireDispositivo(dev2.getCodiceUnivoco()).getStato() == StatoDispositivo.INSTRADATO_LOOP_B,
+                    "Stato INSTRADATO_LOOP_B aggiornato su orch2 non persistito in orch3");
+
+            return "3 dispositivi (COMPLETATO/IN_VERIFICA+guastoHW/REGISTRATO), 6 img CV e " + notifCountBefore + " notifiche ricaricati su 2 riavvii";
+        });
     }
 
     // ==================== TEST REQUISITI NON FUNZIONALI (RNF-01..RNF-07) ====================
@@ -754,10 +1143,12 @@ public class ValidationTestSuite {
             String q = "{\"accensione\":\"SI\",\"schermo\":\"INTEGRO\",\"batteria\":\"BUONO\",\"schedaMadre\":\"INTEGRO\",\"sensori\":\"OK\"}";
 
             DispositivoAndroid dOk = orch.conferisciDispositivo(u, qr, q);
+            orch.confermaRicezione(o, dOk.getCodiceUnivoco());
             CertificatoSanitizzazione cOk = orch.eseguiDataWipingECertifica(o, dOk.getCodiceUnivoco(), 28, false, false, 0);
             assertTrue(!cOk.isOltreTempoStimato(), "28 min deve essere conforme");
 
             DispositivoAndroid dSlow = orch.conferisciDispositivo(u, qr, q);
+            orch.confermaRicezione(o, dSlow.getCodiceUnivoco());
             CertificatoSanitizzazione cSlow = orch.eseguiDataWipingECertifica(o, dSlow.getCodiceUnivoco(), 42, false, false, 0);
             assertTrue(cSlow.isOltreTempoStimato(), "42 min deve attivare flag oltreTempoStimato");
             boolean alerted = orch.listNotifiche().stream()

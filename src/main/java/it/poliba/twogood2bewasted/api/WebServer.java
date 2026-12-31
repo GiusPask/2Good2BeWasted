@@ -2,6 +2,7 @@ package it.poliba.twogood2bewasted.api;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import it.poliba.twogood2bewasted.blockchain.PdaRecord;
 import it.poliba.twogood2bewasted.model.Attore;
 import it.poliba.twogood2bewasted.model.CertificatoSanitizzazione;
 import it.poliba.twogood2bewasted.model.DigitalProductPassport;
@@ -182,7 +183,7 @@ public class WebServer {
                 return;
             }
 
-            // ---- Elenco dispositivi filtrato per ruolo ----
+            // ---- Elenco dispositivi filtrato per utente ----
             if (path.equals("/api/devices") && method.equals("GET")) {
                 List<Map<String, Object>> list = new ArrayList<>();
                 for (DispositivoAndroid d : orchestrator.listDispositiviPerAttore(actor)) {
@@ -225,6 +226,15 @@ public class WebServer {
                         int bad = intVal(body, "badSectors", 0);
                         CertificatoSanitizzazione cert = orchestrator.eseguiDataWipingECertifica(actor, id, durata, guasto, residui, bad);
                         sendJson(ex, 200, cert.toMap());
+                    }
+                    case "guasto-loop-b" -> {
+                        requireRoles(actor, RuoloAttore.OPERATORE);
+                        Map<String, Object> body = readJson(ex);
+                        IndiceRiparabilita idx = orchestrator.instradaLoopBPerGuastoHardware(actor, id, str(body, "motivo"));
+                        sendJson(ex, 200, Map.of(
+                                "indice", idx.toMap(),
+                                "dispositivo", orchestrator.requireDispositivo(id).toMap()
+                        ));
                     }
                     case "cv-analisi" -> {
                         requireRoles(actor, RuoloAttore.OPERATORE);
@@ -292,7 +302,35 @@ public class WebServer {
             }
             if (path.equals("/api/explorer/ipfs") && method.equals("GET")) {
                 requireRoles(actor, RuoloAttore.OPERATORE, RuoloAttore.AMMINISTRATORE);
-                sendJson(ex, 200, orchestrator.getIpfsRepo().listObjectsMetadata());
+                List<Map<String, Object>> metaList = orchestrator.getIpfsRepo().listObjectsMetadata();
+                enrichIpfsMetadata(metaList);
+                sendJson(ex, 200, metaList);
+                return;
+            }
+            if (path.startsWith("/api/explorer/ipfs/") && method.equals("GET")) {
+                requireRoles(actor, RuoloAttore.OPERATORE, RuoloAttore.AMMINISTRATORE);
+                String cid = path.substring("/api/explorer/ipfs/".length()).trim();
+                if (cid.isBlank() || cid.contains("/") || cid.contains("..")) {
+                    sendJson(ex, 400, Map.of("error", "CID IPFS non valido"));
+                    return;
+                }
+                byte[] fileBytes = orchestrator.getIpfsRepo().recuperaFile(cid);
+                if (fileBytes == null) {
+                    sendJson(ex, 404, Map.of("error", "Oggetto IPFS non trovato: " + cid));
+                    return;
+                }
+                String mime = orchestrator.getIpfsRepo().getMimeType(cid);
+                String contentType = mime.equals("application/json") ? "application/json; charset=UTF-8" : mime;
+                boolean download = isQueryFlagTrue(ex, "download");
+                String ext = mimeToExtension(mime);
+                String disposition = download ? "attachment; filename=\"" + cid + ext + "\"" : "inline; filename=\"" + cid + ext + "\"";
+                ex.getResponseHeaders().set("Content-Type", contentType);
+                ex.getResponseHeaders().set("Content-Disposition", disposition);
+                ex.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
+                ex.sendResponseHeaders(200, fileBytes.length);
+                try (OutputStream os = ex.getResponseBody()) {
+                    os.write(fileBytes);
+                }
                 return;
             }
             if (path.equals("/api/explorer/postgres") && method.equals("GET")) {
@@ -319,6 +357,147 @@ public class WebServer {
         } catch (Exception e) {
             sendJson(ex, 500, Map.of("error", "Errore interno: " + e.getMessage()));
         }
+    }
+
+    private void mergeCidAssociation(
+            Map<String, Map<String, Object>> cidIndex,
+            String cid,
+            DispositivoAndroid d,
+            String componente,
+            Integer componenteOrdine,
+            String etichetta) {
+        String modello = d.getModello();
+        String eprel = d.getDpp() != null ? d.getDpp().getNumeroRegistrazioneEPREL() : null;
+        String devId = d.getCodiceUnivoco().toString();
+        String stato = d.getStato().name();
+
+        Map<String, Object> existing = cidIndex.get(cid);
+        if (existing == null) {
+            Map<String, Object> info = new LinkedHashMap<>();
+            info.put("codiceUnivoco", devId);
+            info.put("dispositivoModello", modello);
+            if (eprel != null && !eprel.isBlank()) {
+                info.put("dispositivoEprel", eprel);
+            }
+            info.put("dispositivoStato", stato);
+            if (componente != null) {
+                info.put("componente", componente);
+            }
+            if (componenteOrdine != null) {
+                info.put("componenteOrdine", componenteOrdine);
+            }
+            info.put("etichetta", etichetta);
+            cidIndex.put(cid, info);
+        } else {
+            String prevMod = String.valueOf(existing.get("dispositivoModello"));
+            if (!prevMod.contains(modello)) {
+                existing.put("dispositivoModello", prevMod + ", " + modello);
+            }
+        }
+    }
+
+    private void enrichIpfsMetadata(List<Map<String, Object>> metaList) {
+        Map<String, Map<String, Object>> cidIndex = new LinkedHashMap<>();
+        List<Componente> ordine = Componente.ordineStandard();
+        for (DispositivoAndroid d : orchestrator.listDispositivi()) {
+            if (d.getCertificatoSanitizzazione() != null && d.getCertificatoSanitizzazione().getCidIPFSCertificato() != null) {
+                int min = d.getCertificatoSanitizzazione().getDurataMinuti();
+                String certLabel = d.getCertificatoSanitizzazione().isDistruzioneFisica()
+                        ? "Certificato NIST SP 800-88 Destroy (Distruzione Fisica)"
+                        : "Certificato NIST SP 800-88 (" + min + " min)";
+                mergeCidAssociation(cidIndex,
+                        d.getCertificatoSanitizzazione().getCidIPFSCertificato(),
+                        d,
+                        null,
+                        null,
+                        certLabel);
+            }
+            if (d.getAnalisiComputerVision() != null && d.getAnalisiComputerVision().getCidIPFSImmagini() != null) {
+                mergeCidAssociation(cidIndex,
+                        d.getAnalisiComputerVision().getCidIPFSImmagini(),
+                        d,
+                        null,
+                        null,
+                        "Bundle 6 Immagini CV + Report");
+            } else {
+                PdaRecord pdaRec = orchestrator.getScWasteManagement().leggiStatoPDA(d.getCodiceUnivoco().toString());
+                if (pdaRec != null && pdaRec.getIpfsImgCid() != null) {
+                    mergeCidAssociation(cidIndex,
+                            pdaRec.getIpfsImgCid(),
+                            d,
+                            null,
+                            null,
+                            "Report Guasto Hardware → Loop B");
+                }
+            }
+            for (int i = 0; i < ordine.size(); i++) {
+                Componente c = ordine.get(i);
+                byte[] img = d.getImmagineComponente(c);
+                if (img != null && img.length > 0) {
+                    String imgCid = orchestrator.getIpfsRepo().calcolaCID(img);
+                    mergeCidAssociation(cidIndex,
+                            imgCid,
+                            d,
+                            c.name(),
+                            i,
+                            "Immagine CV — " + c.name());
+                }
+            }
+        }
+        for (Map<String, Object> m : metaList) {
+            String cid = String.valueOf(m.get("cid"));
+            Map<String, Object> extra = cidIndex.get(cid);
+            if (extra != null) {
+                m.putAll(extra);
+            }
+        }
+        // Ordina per telefono -> CERTIFICATO -> BUNDLE_CV -> IMMAGINE_CV (ordine componenti standard)
+        metaList.sort((a, b) -> {
+            String ma = a.get("dispositivoModello") != null ? String.valueOf(a.get("dispositivoModello")) : "zzz";
+            String mb = b.get("dispositivoModello") != null ? String.valueOf(b.get("dispositivoModello")) : "zzz";
+            int cm = ma.compareToIgnoreCase(mb);
+            if (cm != 0) return cm;
+            int oa = ipfsCatSortRank(String.valueOf(a.get("categoria")));
+            int ob = ipfsCatSortRank(String.valueOf(b.get("categoria")));
+            if (oa != ob) return Integer.compare(oa, ob);
+            int pa = a.get("componenteOrdine") instanceof Number n ? n.intValue() : 99;
+            int pb = b.get("componenteOrdine") instanceof Number n ? n.intValue() : 99;
+            if (pa != pb) return Integer.compare(pa, pb);
+            return String.valueOf(a.get("cid")).compareTo(String.valueOf(b.get("cid")));
+        });
+    }
+
+    private static int ipfsCatSortRank(String cat) {
+        return switch (cat) {
+            case "CERTIFICATO" -> 0;
+            case "BUNDLE_CV" -> 1;
+            case "IMMAGINE_CV" -> 2;
+            default -> 3;
+        };
+    }
+
+    private boolean isQueryFlagTrue(HttpExchange ex, String paramName) {
+        String query = ex.getRequestURI().getRawQuery();
+        if (query == null || query.isBlank()) return false;
+        for (String pair : query.split("&")) {
+            if (pair.equals(paramName + "=1") || pair.equalsIgnoreCase(paramName + "=true")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String mimeToExtension(String mime) {
+        if (mime == null) return ".bin";
+        return switch (mime) {
+            case "image/png" -> ".png";
+            case "image/jpeg" -> ".jpg";
+            case "image/gif" -> ".gif";
+            case "image/webp" -> ".webp";
+            case "image/bmp" -> ".bmp";
+            case "application/json" -> ".json";
+            default -> ".bin";
+        };
     }
 
     private String componiNoteLoop(Map<String, Object> body) {
@@ -395,7 +574,7 @@ public class WebServer {
     }
 
     private Map<Componente, byte[]> buildImagesFromRequest(Map<String, Object> body) {
-        String mode = str(body, "mode");
+        String mode = str(body, "mode");        //UPLOAD o PRESET
         boolean fillMissing = boolVal(body, "fillMissingWithDemo", false);
         Object b64Obj = body.get("imagesBase64");
         boolean hasUploadedMap = b64Obj instanceof Map<?, ?> m && !m.isEmpty();
@@ -446,7 +625,7 @@ public class WebServer {
         return generaImmaginiDaPreset(body);
     }
 
-    private Map<Componente, byte[]> generaImmaginiDaPreset(Map<String, Object> body) {
+    private Map<Componente, byte[]> generaImmaginiDaPreset(Map<String, Object> body) {    //Preset per demo o test automatici
         String preset = str(body, "preset");
         if ("GRAVE_SCHEDA_MADRE".equalsIgnoreCase(preset)) {
             return DemoImageFactory.generaSetCompleto(DemoImageFactory.LivelloDanno.MEDIO,

@@ -11,7 +11,7 @@ public class SolanaTransaction {
     private String programId;
     private String instruction;
     private String pdaAddress;
-    private String signerPubkeyBase58;
+    private String signerPubkeyBase58;   // chiave pubblica del firmatario in formato Base58 più sicura e leggibile.
     private String payloadDigestSha256;
     private long slot;
     private long timestamp;

@@ -100,10 +100,6 @@ public class AnalisiComputerVision {
     /**
      * Analizza una singola immagine restituendo la gravità massima del difetto (o 0.0 se integra).
      */
-    public float analizzaComponente(String cidIPFSImmagini, byte[] immagine) {
-        return analizzaComponente(null, cidIPFSImmagini, immagine);
-    }
-
     public float analizzaComponente(Componente componente, String cidIPFSImmagini, byte[] immagine) {
         this.cidIPFSImmagini = cidIPFSImmagini;
         this.dataAnalisi = System.currentTimeMillis();
@@ -117,7 +113,7 @@ public class AnalisiComputerVision {
                     gHitl >= 0.70f ? "DIFETTO_GRAVE_HITL" : (gHitl >= 0.25f ? "DIFETTO_LIEVE_HITL" : "INTEGRO_HITL"),
                     gHitl,
                     0.99f,
-                    new int[]{18, 18, 222, 142},
+                    new int[]{18, 18, 222, 142},  // Bounding box fittizia per HITL, non rilevata da immagine reale
                     true,
                     nota
             ));
@@ -238,7 +234,7 @@ public class AnalisiComputerVision {
         }
     }
 
-    private String tryReadMarker(byte[] bytes) {
+    private String tryReadMarker(byte[] bytes) {  // Marker testuale per immagini
         if (bytes.length > 64) return null;
         String s = new String(bytes, StandardCharsets.UTF_8).trim();
         if (s.startsWith("GRAVITA:")) {
@@ -269,6 +265,38 @@ public class AnalisiComputerVision {
         }
         m.put("rilevazioni", dets);
         return m;
+    }
+
+    public static AnalisiComputerVision fromMap(Map<String, Object> m) {
+        AnalisiComputerVision cv = new AnalisiComputerVision();
+        if (m.get("idAnalisi") instanceof String s && !s.isBlank()) {
+            cv.idAnalisi = UUID.fromString(s);
+        }
+        if (m.get("cidIPFSImmagini") instanceof String s) cv.cidIPFSImmagini = s;
+        if (m.get("hashSHA256Immagini") instanceof String s) cv.hashSHA256Immagini = s;
+        if (m.get("tassoFalsiPositivi") instanceof Number n) cv.tassoFalsiPositivi = n.floatValue();
+        if (m.get("dataAnalisi") instanceof Number n) cv.dataAnalisi = n.longValue();
+        if (m.get("rilevazioni") instanceof List<?> list) {
+            for (Object item : list) {
+                if (item instanceof Map<?, ?> rm) {
+                    Componente comp = rm.get("componente") instanceof String cs && !cs.isBlank()
+                            ? Componente.valueOf(cs) : null;
+                    String tipo = rm.get("tipoDifetto") != null ? String.valueOf(rm.get("tipoDifetto")) : null;
+                    float grav = rm.get("gravita") instanceof Number n ? n.floatValue() : 0.0f;
+                    float conf = rm.get("confidenza") instanceof Number n ? n.floatValue() : 0.0f;
+                    int[] bbox = new int[]{0, 0, 0, 0};
+                    if (rm.get("bbox") instanceof List<?> bl && bl.size() >= 4) {
+                        for (int i = 0; i < 4; i++) {
+                            if (bl.get(i) instanceof Number bn) bbox[i] = bn.intValue();
+                        }
+                    }
+                    boolean hitl = rm.get("hitlModificato") instanceof Boolean b && b;
+                    String nota = rm.get("notaHitl") != null ? String.valueOf(rm.get("notaHitl")) : null;
+                    cv.rilevazioni.add(new RilevazioneDifetto(comp, tipo, grav, conf, bbox, hitl, nota));
+                }
+            }
+        }
+        return cv;
     }
 
     public UUID getIdAnalisi() { return idAnalisi; }

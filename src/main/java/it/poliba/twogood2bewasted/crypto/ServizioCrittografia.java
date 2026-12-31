@@ -11,6 +11,7 @@ import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.SecureRandom;
 import java.security.Signature;
+import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Arrays;
 import java.util.Base64;
@@ -101,6 +102,19 @@ public class ServizioCrittografia {
         }
     }
 
+    public String serializzaPrivateKeyPkcs8(PrivateKey privateKey) {
+        return Base64.getEncoder().encodeToString(privateKey.getEncoded());
+    }
+
+    public PrivateKey deserializzaPrivateKeyPkcs8(String pkcs8Base64) {
+        try {
+            byte[] decoded = Base64.getDecoder().decode(pkcs8Base64);
+            return KeyFactory.getInstance("Ed25519").generatePrivate(new PKCS8EncodedKeySpec(decoded));
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Chiave privata Ed25519 non valida", e);
+        }
+    }
+
     public String firmaTransazione(byte[] payload, PrivateKey privateKey) {
         if (payload == null || privateKey == null) {
             throw new IllegalArgumentException("Payload e chiave privata sono obbligatori per la firma");
@@ -151,7 +165,7 @@ public class ServizioCrittografia {
 
     public byte derivaBump(String programId, String... seeds) {
         String hex = calcolaHashSHA256(programId + ":" + String.join(":", seeds));
-        return (byte) (255 - (Integer.parseInt(hex.substring(0, 2), 16) % 16));
+        return (byte) (255 - (Integer.parseInt(hex.substring(0, 2), 16) % 16));    // Bump deterministico tra 0 e 15 per evitare collisioni PDA versione demo
     }
 
     public String hashPassword(String rawPassword) {

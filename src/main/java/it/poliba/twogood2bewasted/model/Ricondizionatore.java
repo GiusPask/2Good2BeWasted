@@ -18,10 +18,6 @@ public class Ricondizionatore extends Attore {
         super(idAttore, username, email, RuoloAttore.RICONDIZIONATORE_LOOP_A, publicKeySolana, passwordHash);
     }
 
-    public void registraRicondizionamento() {
-        // Firma base da diagramma delle classi; delega principale nell'overload parametrizzato.
-    }
-
     public String registraRicondizionamento(
             DispositivoAndroid dispositivo,
             boolean esitoPositivo,

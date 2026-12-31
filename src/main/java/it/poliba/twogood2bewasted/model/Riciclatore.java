@@ -18,10 +18,6 @@ public class Riciclatore extends Attore {
         super(idAttore, username, email, RuoloAttore.RICICLATORE_LOOP_B, publicKeySolana, passwordHash);
     }
 
-    public void registraRecuperoMateriali() {
-        // Firma base da diagramma delle classi; delega principale nell'overload parametrizzato.
-    }
-
     public String registraRecuperoMateriali(
             DispositivoAndroid dispositivo,
             boolean esitoPositivo,

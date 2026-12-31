@@ -45,10 +45,6 @@ public class RepositoryIPFS {
         return Base58.encode(multihash);
     }
 
-    public synchronized String caricaFile(byte[] dati) {
-        return caricaFile(dati, "application/octet-stream");
-    }
-
     public synchronized String caricaFile(byte[] dati, String mimeType) {
         if (dati == null || dati.length == 0) {
             throw new IllegalArgumentException("Impossibile caricare un file vuoto su IPFS");
@@ -172,17 +168,105 @@ public class RepositoryIPFS {
         return baseDir;
     }
 
+    public String getMimeType(String cid) {
+        String stored = mimeTypes.get(cid);
+        if (stored != null && !stored.isBlank() && !"application/octet-stream".equals(stored)) {
+            return stored;
+        }
+        byte[] data = recuperaFile(cid);
+        if (data == null || data.length == 0) {
+            return stored != null ? stored : "application/octet-stream";
+        }
+        String detectedImg = detectImageMimeTypeStrict(data);
+        if (detectedImg != null) {
+            return detectedImg;
+        }
+        int i = 0;
+        while (i < data.length && (data[i] == ' ' || data[i] == '\n' || data[i] == '\r' || data[i] == '\t')) {
+            i++;
+        }
+        if (i < data.length && (data[i] == '{' || data[i] == '[')) {
+            return "application/json";
+        }
+        return stored != null ? stored : "application/octet-stream";
+    }
+
+    public String getCategoriaOggetto(String cid) {
+        String mime = getMimeType(cid);
+        if (mime.startsWith("image/")) {
+            return "IMMAGINE_CV";
+        }
+        if (certIdToCid.containsValue(cid)) {
+            return "CERTIFICATO";
+        }
+        if ("application/json".equals(mime)) {
+            byte[] data = recuperaFile(cid);
+            if (data != null) {
+                String txt = new String(data, StandardCharsets.UTF_8);
+                if (txt.contains("\"imagesBase64\"")) {
+                    return "BUNDLE_CV";
+                }
+                if (txt.contains("\"idCertificato\"") || txt.contains("\"standard\":\"NIST SP 800-88\"") || txt.contains("NIST SP 800-88")) {
+                    return "CERTIFICATO";
+                }
+            }
+        }
+        return "DATI";
+    }
+
+    public static String getCategoriaLabel(String categoria) {
+        if (categoria == null) return "Dati";
+        return switch (categoria) {
+            case "CERTIFICATO" -> "Certificato Sanitizzazione";
+            case "IMMAGINE_CV" -> "Immagine CV";
+            case "BUNDLE_CV" -> "Bundle Immagini CV";
+            default -> "Dati";
+        };
+    }
+
+    private static String detectImageMimeTypeStrict(byte[] data) {
+        if (data == null || data.length < 4) return null;
+        if ((data[0] & 0xFF) == 0x89 && (data[1] & 0xFF) == 0x50
+                && (data[2] & 0xFF) == 0x4E && (data[3] & 0xFF) == 0x47) return "image/png";
+        if ((data[0] & 0xFF) == 0xFF && (data[1] & 0xFF) == 0xD8
+                && (data[2] & 0xFF) == 0xFF) return "image/jpeg";
+        if (data[0] == 'G' && data[1] == 'I' && data[2] == 'F' && data[3] == '8') return "image/gif";
+        if (data[0] == 'B' && data[1] == 'M') return "image/bmp";
+        if (data.length >= 12
+                && data[0] == 'R' && data[1] == 'I' && data[2] == 'F' && data[3] == 'F'
+                && data[8] == 'W' && data[9] == 'E' && data[10] == 'B' && data[11] == 'P') return "image/webp";
+        return null;
+    }
+
+    private static int categoriaOrder(String cat) {
+        return switch (cat) {
+            case "CERTIFICATO" -> 0;
+            case "BUNDLE_CV" -> 1;
+            case "IMMAGINE_CV" -> 2;
+            default -> 3;
+        };
+    }
+
     public List<Map<String, Object>> listObjectsMetadata() {
         List<Map<String, Object>> out = new ArrayList<>();
         for (Map.Entry<String, byte[]> e : store.entrySet()) {
+            String cid = e.getKey();
             byte[] data = e.getValue();
+            String categoria = getCategoriaOggetto(cid);
             Map<String, Object> m = new LinkedHashMap<>();
-            m.put("cid", e.getKey());
+            m.put("cid", cid);
             m.put("sizeBytes", data.length);
-            m.put("mimeType", mimeTypes.getOrDefault(e.getKey(), "application/octet-stream"));
+            m.put("mimeType", getMimeType(cid));
+            m.put("categoria", categoria);
+            m.put("categoriaLabel", getCategoriaLabel(categoria));
             m.put("sha256Current", crypto.calcolaHashSHA256(data));
             out.add(m);
         }
+        out.sort((a, b) -> {
+            int c = Integer.compare(categoriaOrder((String) a.get("categoria")), categoriaOrder((String) b.get("categoria")));
+            if (c != 0) return c;
+            return String.valueOf(a.get("cid")).compareTo(String.valueOf(b.get("cid")));
+        });
         return out;
     }
 

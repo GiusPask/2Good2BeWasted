@@ -4,7 +4,6 @@ import it.poliba.twogood2bewasted.service.EprelRegistry;
 import it.poliba.twogood2bewasted.storage.JsonUtil;
 
 import java.util.LinkedHashMap;
-import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Matcher;
@@ -97,7 +96,6 @@ public class DigitalProductPassport {
         this.titolo = (titolo != null && !titolo.isBlank()) ? titolo : (marchio + " " + identificativoModello).trim();
         this.annoProduzione = annoProduzione;
         this.indiceUE = round2Float(indiceUE);
-        this.classeRiparabilitaUE = calcolaClasseDaIndice(indiceUE);
         this.statoPubblicazione = statoPubblicazione != null ? statoPubblicazione : "PUBBLICATO";
         long now = System.currentTimeMillis();
         this.createdAt = now;
@@ -113,42 +111,8 @@ public class DigitalProductPassport {
     }
 
     /**
-     * Formula ponderata ufficiale del Regolamento Delegato (UE) 2023/1669 per l'indice di riparabilità:
-     *   R_UE = 0.25 * S_DD + 0.15 * S_F + 0.15 * S_T + 0.15 * S_SP + 0.15 * S_SU + 0.15 * S_RI
-     * Restituisce null se non tutti i 6 sotto-punteggi sono valorizzati.
-     */
-    public Double calcolaIndiceUedaSottoPunteggi() {
-        if (!hasTuttiSottoPunteggi()) {
-            return null;
-        }
-        double score = 0.25 * punteggioProfonditaSmontaggio
-                + 0.15 * punteggioElementiFissaggio
-                + 0.15 * punteggioTipoAttrezzi
-                + 0.15 * punteggioPezziRicambio
-                + 0.15 * punteggioAggiornamentiSoftware
-                + 0.15 * punteggioInfoRiparazione;
-        return Math.round(score * 100.0) / 100.0;
-    }
-
-    public boolean hasTuttiSottoPunteggi() {
-        return punteggioProfonditaSmontaggio != null
-                && punteggioElementiFissaggio != null
-                && punteggioTipoAttrezzi != null
-                && punteggioPezziRicambio != null
-                && punteggioAggiornamentiSoftware != null
-                && punteggioInfoRiparazione != null;
-    }
-
-    public static String calcolaClasseDaIndice(float idx) {
-        if (idx >= 4.20f) return "A";
-        if (idx >= 3.40f) return "B";
-        if (idx >= 2.60f) return "C";
-        if (idx >= 1.80f) return "D";
-        return "E";
-    }
-
-    /**
      * Valida conformità al formato UE 2023/1669 e allo scope di 2Good2BeWasted (Smartphone Android).
+     * L'indice UE e la classe di riparabilità UE vengono solo estratti dalle caratteristiche del DPP, mai calcolati.
      */
     public boolean validaQRcode() {
         if (uuid == null || statoPubblicazione == null || statoPubblicazione.isBlank()) {
@@ -160,14 +124,14 @@ public class DigitalProductPassport {
         if (indiceUE == null || indiceUE < 1.00f || indiceUE > 5.00f) {
             return false;
         }
+        if (classeRiparabilitaUE != null && !classeRiparabilitaUE.isBlank()
+                && !classeRiparabilitaUE.trim().matches("(?i)^[A-E]$")) {
+            return false;
+        }
         if (tipoDispositivo == null || !tipoDispositivo.trim().equalsIgnoreCase("Smartphone")) {
             return false;
         }
         if (sistemaOperativo == null || !sistemaOperativo.trim().equalsIgnoreCase("Android")) {
-            return false;
-        }
-        Double calcolato = calcolaIndiceUedaSottoPunteggi();
-        if (calcolato != null && Math.abs(indiceUE - calcolato) > 0.10) {
             return false;
         }
         return true;
@@ -270,12 +234,6 @@ public class DigitalProductPassport {
         if (d.getSistemaOperativo() == null || !d.getSistemaOperativo().equalsIgnoreCase("Android")) {
             throw new IllegalArgumentException("Sistema operativo non supportato da 2Good2BeWasted: " + d.getSistemaOperativo() + " (atteso: Android)");
         }
-        Double calcolato = d.calcolaIndiceUedaSottoPunteggi();
-        if (calcolato != null && Math.abs(d.getIndiceUE() - calcolato) > 0.10) {
-            throw new IllegalArgumentException(String.format(Locale.ROOT,
-                    "Incoerenza nei sotto-punteggi UE 2023/1669: indice dichiarato %.2f ma calcolato %.2f",
-                    d.getIndiceUE(), calcolato));
-        }
         return d;
     }
 
@@ -360,7 +318,7 @@ public class DigitalProductPassport {
         d.assistenzaTelefono = extractAfterLabel(text, "(?im)Telefono:\\s*([^\\r\\n]+)");
 
         if (!d.validaQRcode()) {
-            throw new IllegalArgumentException("Scheda EPREL non valida per 2Good2BeWasted (richiesto Smartphone Android con Indice UE coerente)");
+            throw new IllegalArgumentException("Scheda EPREL non valida per 2Good2BeWasted (richiesto Smartphone Android con Indice UE in [1.00, 5.00])");
         }
         return d;
     }
@@ -390,6 +348,10 @@ public class DigitalProductPassport {
         if (m.containsKey("caricabatterieTipoPresa")) this.caricabatterieTipoPresa = strOrNull(m.get("caricabatterieTipoPresa"));
         if (m.containsKey("anniAggiornamentiOSGarantiti")) this.anniAggiornamentiOSGarantiti = toIntOpt(m.get("anniAggiornamentiOSGarantiti"));
         if (m.containsKey("classeRiparabilitaUE")) this.classeRiparabilitaUE = strOrNull(m.get("classeRiparabilitaUE"));
+        if (this.classeRiparabilitaUE == null && m.containsKey("classeRiparabilita")) this.classeRiparabilitaUE = strOrNull(m.get("classeRiparabilita"));
+        if (this.classeRiparabilitaUE == null && m.containsKey("riparabilita") && m.get("riparabilita") instanceof Map<?, ?> rm) {
+            this.classeRiparabilitaUE = firstString((Map<String, Object>) rm, "classeRiparabilitaUE", "classeRiparabilita");
+        }
 
         if (m.containsKey("punteggioProfonditaSmontaggio")) this.punteggioProfonditaSmontaggio = toDoubleOpt(m.get("punteggioProfonditaSmontaggio"));
         if (this.punteggioProfonditaSmontaggio == null && m.containsKey("s_DD")) this.punteggioProfonditaSmontaggio = toDoubleOpt(m.get("s_DD"));
@@ -453,7 +415,6 @@ public class DigitalProductPassport {
         m.put("anniAggiornamentiOSGarantiti", anniAggiornamentiOSGarantiti);
         m.put("classeRiparabilitaUE", classeRiparabilitaUE);
         m.put("indiceUE", indiceUE);
-        m.put("indiceUECalcolato", calcolaIndiceUedaSottoPunteggi());
         m.put("punteggioProfonditaSmontaggio", punteggioProfonditaSmontaggio);
         m.put("punteggioElementiFissaggio", punteggioElementiFissaggio);
         m.put("punteggioTipoAttrezzi", punteggioTipoAttrezzi);
@@ -495,9 +456,6 @@ public class DigitalProductPassport {
         if (m.get("updatedAt") instanceof Number n) d.updatedAt = n.longValue();
         d.rawQrPayload = strOrNull(m.get("rawQrPayload"));
         d.applyExtendedFields(m);
-        if (d.classeRiparabilitaUE == null && d.indiceUE != null) {
-            d.classeRiparabilitaUE = calcolaClasseDaIndice(d.indiceUE);
-        }
         return d;
     }
 

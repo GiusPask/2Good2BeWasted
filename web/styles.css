@@ -386,6 +386,96 @@ hr { border: none; border-top: 1px solid var(--border); margin: 14px 0; }
   padding: 6px 10px; border-radius: 8px; font-size: 12px; cursor: pointer;
 }
 
+.db-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.db-search {
+  flex: 1 1 320px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-size: 13px;
+}
+.db-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.db-pill {
+  background: var(--bg);
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 7px 13px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: 0.15s;
+}
+.db-pill:hover { color: var(--text); border-color: var(--cyan); }
+.db-pill.active {
+  background: rgba(0, 180, 216, 0.18);
+  color: #fff;
+  border-color: var(--cyan);
+}
+.db-scroll {
+  max-height: 460px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin-top: 8px;
+}
+.db-scroll .table { margin: 0; }
+.db-scroll .table thead th {
+  position: sticky;
+  top: 0;
+  background: #102033;
+  z-index: 2;
+}
+.ipfs-thumb {
+  width: 58px;
+  height: 38px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  cursor: pointer;
+  display: block;
+}
+.ipfs-thumb:hover { border-color: var(--cyan); }
+.ipfs-preview-img {
+  max-width: 100%;
+  max-height: 60vh;
+  display: block;
+  margin: 12px auto;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: #08111c;
+}
+.json-pre {
+  background: #08111c;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11px;
+  color: #c8e1f7;
+  max-height: 420px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.cid-link {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: var(--cyan);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11px;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
 @media (max-width: 900px) {
   .demo-grid { grid-template-columns: 1fr; }
   .demo-btn[style] { grid-column: auto !important; }

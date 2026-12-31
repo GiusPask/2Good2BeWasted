@@ -12,14 +12,15 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Calcolo dell'Indice di Riparabilità R conforme a Regolamento (UE) 2023/1669, EN 45554:2020 e 64_Diagrammi-UML p.13.
+ * Calcolo dell'Indice di Riparabilità R conforme a Regolamento (UE) 2023/1669, EN 45554:2020.
  *
  * Formula:
  *   - Se SCHEDA_MADRE ha gravità >= 0.80 => R = 1.00 direttamente (non riparabile convenientemente)
  *   - Altrimenti:
  *       danno_totale   = sum(W_comp * g_comp) con pesi: Schermo 0.30, Batteria 0.30, Sub Board 0.15, Flex 0.15, Porta USB 0.10
  *       salute_residua = max(0.0, 1.0 - danno_totale)
- *       R              = round(1.0 + (indiceUE - 1.0) * salute_residua, 2)
+ *       R_fisico       = 1.0 + 4.0 * salute_residua
+ *       R              = round(0.80 * R_fisico + 0.20 * indiceUE, 2)
  *
  * Classi:
  *   A: [4.20, 5.00] -> Loop A (Ricondizionamento)
@@ -29,14 +30,15 @@ import java.util.UUID;
  *   E: [1.00, 1.79] -> Loop B
  */
 public class IndiceRiparabilita {
+    public static final float PESO_STATO_FISICO = 0.80f;
+    public static final float PESO_INDICE_UE = 0.20f;
+
     private UUID idIndice;
     private Float valoreR;
     private List<Float> pesiW = new ArrayList<>();
     private List<Componente> componenti = Componente.ordineStandard();
-    private List<byte[]> file = new ArrayList<>();
     private ClasseRiparabilita classeAssegnata;
     private PercorsoSmaltimento percorso;
-    private Map<Componente, byte[]> fotoComponenti = new EnumMap<>(Componente.class);
     private Float indiceUE;
 
     private float dannoTotale;
@@ -46,7 +48,7 @@ public class IndiceRiparabilita {
     private final AnalisiComputerVision analisiCV;
     private String txSignature;
 
-    public IndiceRiparabilita() {
+    public IndiceRiparabilita() {     // Costruttore di default per test
         this(new AnalisiComputerVision());
     }
 
@@ -80,8 +82,6 @@ public class IndiceRiparabilita {
             map.put(expected.get(i), img);
         }
         this.componenti = new ArrayList<>(componenti);
-        this.file = new ArrayList<>(immagini);
-        this.fotoComponenti = map;
         return map;
     }
 
@@ -93,7 +93,6 @@ public class IndiceRiparabilita {
             throw new IllegalArgumentException("Mappa foto incompleta: richieste tutte e 6 le componenti (CU-14 2a)");
         }
         this.indiceUE = indiceUE;
-        this.fotoComponenti = new LinkedHashMap<>(foto);
         this.gravitaPerComponente.clear();
         this.analisiCV.resetRilevazioni();
 
@@ -137,7 +136,8 @@ public class IndiceRiparabilita {
             }
             this.dannoTotale = Math.round(danno * 10000.0f) / 10000.0f;
             this.saluteResidua = Math.round(Math.max(0.0f, 1.0f - dannoTotale) * 10000.0f) / 10000.0f;
-            float rawR = 1.0f + (indiceUE - 1.0f) * saluteResidua;
+            float rFisico = 1.0f + 4.0f * saluteResidua;
+            float rawR = PESO_STATO_FISICO * rFisico + PESO_INDICE_UE * indiceUE;
             this.valoreR = Math.round(rawR * 100.0f) / 100.0f;
         }
 
@@ -178,6 +178,35 @@ public class IndiceRiparabilita {
         }
         m.put("gravitaPerComponente", gravMap);
         return m;
+    }
+
+    public static IndiceRiparabilita fromMap(Map<String, Object> m, AnalisiComputerVision analisiCV) {
+        IndiceRiparabilita idx = new IndiceRiparabilita(analisiCV);
+        if (m.get("idIndice") instanceof String s && !s.isBlank()) {
+            idx.idIndice = UUID.fromString(s);
+        }
+        if (m.get("indiceUE") instanceof Number n) idx.indiceUE = n.floatValue();
+        if (m.get("dannoTotale") instanceof Number n) idx.dannoTotale = n.floatValue();
+        if (m.get("saluteResidua") instanceof Number n) idx.saluteResidua = n.floatValue();
+        if (m.get("valoreR") instanceof Number n) idx.valoreR = n.floatValue();
+        if (m.get("classeAssegnata") instanceof String s && !s.isBlank()) {
+            idx.classeAssegnata = ClasseRiparabilita.valueOf(s);
+        }
+        if (m.get("percorso") instanceof String s && !s.isBlank()) {
+            idx.percorso = PercorsoSmaltimento.valueOf(s);
+        }
+        if (m.get("regolaCriticaSchedaMadreAttivata") instanceof Boolean b) {
+            idx.regolaCriticaSchedaMadreAttivata = b;
+        }
+        if (m.get("txSignature") instanceof String s) idx.txSignature = s;
+        if (m.get("gravitaPerComponente") instanceof Map<?, ?> gm) {
+            gm.forEach((k, v) -> {
+                if (k != null && v instanceof Number n) {
+                    idx.gravitaPerComponente.put(Componente.valueOf(String.valueOf(k)), n.floatValue());
+                }
+            });
+        }
+        return idx;
     }
 
     public UUID getIdIndice() { return idIndice; }

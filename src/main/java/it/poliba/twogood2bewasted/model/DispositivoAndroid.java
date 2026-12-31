@@ -46,6 +46,9 @@ public class DispositivoAndroid {
     private long createdAt;
     private long updatedAt;
 
+    private DispositivoAndroid() {
+    }
+
     public DispositivoAndroid(UUID ownerId, String ownerUsername, String qrCode, String modello) {
         this.codiceUnivoco = generaCodiceUnivoco();
         this.ownerId = ownerId;
@@ -106,6 +109,8 @@ public class DispositivoAndroid {
         m.put("codiceUnivoco", codiceUnivoco.toString());
         m.put("ownerId", ownerId != null ? ownerId.toString() : null);
         m.put("ownerUsername", ownerUsername);
+        m.put("qrCode", QRcode);
+        m.put("dppUuid", dpp != null && dpp.getUuid() != null ? dpp.getUuid().toString() : null);
         m.put("modello", modello);
         m.put("stato", stato.name());
         m.put("pdaSolana", pdaSolana);
@@ -121,6 +126,58 @@ public class DispositivoAndroid {
         m.put("hasImages", !immaginiComponenti.isEmpty());
         m.put("timeline", timeline);
         return m;
+    }
+
+    @SuppressWarnings("unchecked")
+    public static DispositivoAndroid fromMap(Map<String, Object> m, DigitalProductPassport resolvedDpp) {
+        DispositivoAndroid d = new DispositivoAndroid();
+        if (m.get("codiceUnivoco") instanceof String s && !s.isBlank()) {
+            d.codiceUnivoco = UUID.fromString(s);
+        }
+        if (m.get("ownerId") instanceof String s && !s.isBlank()) {
+            d.ownerId = UUID.fromString(s);
+        }
+        if (m.get("ownerUsername") instanceof String s) d.ownerUsername = s;
+        if (m.get("qrCode") instanceof String s) d.QRcode = s;
+        if (m.get("modello") instanceof String s) d.modello = s;
+        if (m.get("stato") instanceof String s && !s.isBlank()) {
+            d.stato = StatoDispositivo.valueOf(s);
+        }
+        if (m.get("pdaSolana") instanceof String s) d.pdaSolana = s;
+        if (m.get("noteEsito") instanceof String s) d.noteEsito = s;
+        if (m.get("createdAt") instanceof Number n) d.createdAt = n.longValue();
+        if (m.get("updatedAt") instanceof Number n) d.updatedAt = n.longValue();
+
+        if (resolvedDpp != null) {
+            d.dpp = resolvedDpp;
+        } else if (m.get("dpp") instanceof Map<?, ?> dm) {
+            d.dpp = DigitalProductPassport.fromMap((Map<String, Object>) dm);
+        }
+        if (m.get("questionario") instanceof Map<?, ?> qm) {
+            d.questionario = QuestionarioStato.fromMap((Map<String, Object>) qm);
+        }
+        if (m.get("spedizione") instanceof Map<?, ?> sm) {
+            d.spedizione = Spedizione.fromMap((Map<String, Object>) sm);
+        }
+        if (m.get("certificatoSanitizzazione") instanceof Map<?, ?> cm) {
+            d.certificatoSanitizzazione = CertificatoSanitizzazione.fromMap((Map<String, Object>) cm);
+        }
+        if (m.get("analisiComputerVision") instanceof Map<?, ?> cvm) {
+            d.analisiComputerVision = AnalisiComputerVision.fromMap((Map<String, Object>) cvm);
+        }
+        if (m.get("indiceRiparabilita") instanceof Map<?, ?> im) {
+            d.indiceRiparabilita = IndiceRiparabilita.fromMap((Map<String, Object>) im, d.analisiComputerVision);
+        }
+        if (m.get("timeline") instanceof List<?> list) {
+            for (Object item : list) {
+                if (item instanceof Map<?, ?> evm) {
+                    Map<String, Object> ev = new LinkedHashMap<>();
+                    evm.forEach((k, v) -> ev.put(String.valueOf(k), v));
+                    d.timeline.add(ev);
+                }
+            }
+        }
+        return d;
     }
 
     public UUID getCodiceUnivoco() { return codiceUnivoco; }
